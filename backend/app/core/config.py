@@ -1,0 +1,118 @@
+"""Central, typed application configuration.
+
+All tunables come from environment variables (or a local ``.env`` file) so that
+nothing sensitive or deployment-specific is hard-coded. Secrets use ``SecretStr``
+so they are masked in ``repr()``/logs.
+"""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+PLACEHOLDER_SECRET = "change-me-in-development-only"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        # Looked up relative to the working directory: `backend/.env` or the repo-root `.env`.
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- Application -------------------------------------------------------
+    app_name: str = "DocuMind AI"
+    app_version: str = "0.1.0"
+    app_env: Literal["development", "production", "test"] = "development"
+    app_secret_key: SecretStr = SecretStr(PLACEHOLDER_SECRET)
+    access_token_expire_minutes: int = Field(60, gt=0)
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+
+    # --- Database ----------------------------------------------------------
+    database_url: str = "postgresql+psycopg://documind:documind_dev_password@localhost:5432/documind"
+
+    # --- Qdrant ------------------------------------------------------------
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_api_key: SecretStr | None = None
+    qdrant_collection: str = "documind_chunks"
+
+    # --- Uploads -----------------------------------------------------------
+    upload_dir: Path = Path("./uploads")
+    max_upload_mb: int = Field(25, gt=0)
+    allowed_extensions: Annotated[list[str], NoDecode] = ["pdf", "docx", "txt"]
+
+    # --- Chunking ----------------------------------------------------------
+    chunk_size: int = Field(800, gt=0)
+    chunk_overlap: int = Field(120, ge=0)
+
+    # --- Models ------------------------------------------------------------
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dimension: int = Field(384, gt=0)
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+    # --- Retrieval ---------------------------------------------------------
+    retrieval_top_k: int = Field(5, gt=0)
+    dense_candidates: int = Field(20, gt=0)
+    bm25_candidates: int = Field(20, gt=0)
+    rerank_candidates: int = Field(20, gt=0)
+    rrf_k: int = Field(60, gt=0)
+
+    # --- LLM ---------------------------------------------------------------
+    llm_provider: Literal["gemini", "openai"] = "gemini"
+    llm_model: str = "gemini-2.0-flash"
+    llm_api_key: SecretStr | None = None
+    llm_temperature: float = Field(0.1, ge=0.0, le=2.0)
+
+    # --- Validators --------------------------------------------------------
+    @field_validator("cors_origins", "allowed_extensions", mode="before")
+    @classmethod
+    def _split_csv(cls, value: object) -> object:
+        """Accept ``a,b,c`` or a JSON list (``["a","b"]``) from the environment."""
+        if isinstance(value, str):
+            text = value.strip()
+            if text.startswith("["):
+                return json.loads(text)
+            return [item.strip() for item in text.split(",") if item.strip()]
+        return value
+
+    @field_validator("qdrant_api_key", "llm_api_key", mode="before")
+    @classmethod
+    def _empty_secret_is_none(cls, value: object) -> object:
+        """`KEY=` in an env file means "not set", not an empty secret."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("allowed_extensions")
+    @classmethod
+    def _normalise_extensions(cls, value: list[str]) -> list[str]:
+        return [ext.lower().lstrip(".") for ext in value]
+
+    @model_validator(mode="after")
+    def _check_consistency(self) -> "Settings":
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        if self.app_env == "production":
+            secret = self.app_secret_key.get_secret_value()
+            if secret == PLACEHOLDER_SECRET or len(secret) < 32:
+                raise ValueError(
+                    "APP_SECRET_KEY must be set to a random value of at least 32 characters in production"
+                )
+        return self
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Cached settings accessor, usable as a FastAPI dependency."""
+    return Settings()
