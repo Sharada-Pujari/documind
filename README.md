@@ -10,11 +10,12 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 |---|---|
 | 1. Foundation: config, FastAPI skeleton, Postgres/Qdrant clients, health checks, frontend scaffold, Docker | done |
 | 2. Auth, upload, validation, extraction, cleaning, chunking, background ingestion | done |
-| 3. Embeddings + Qdrant storage, deletion and re-indexing | **done** |
-| 4. Semantic retrieval API and BM25 | next |
-| 5-10. Fusion, reranking, LLM answers, citations, UI, evaluation, hardening | planned |
+| 3. Embeddings + Qdrant storage, deletion and re-indexing | done |
+| 4. Semantic search, BM25 keyword search, `POST /api/search` | **done** |
+| 5. Hybrid fusion (RRF) and cross-encoder reranking | next |
+| 6-10. LLM answers, citations, UI, evaluation, hardening | planned |
 
-What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks (text, page range, section), list/delete documents, strict per-user isolation, and every chunk is embedded and stored in Qdrant (searchable by meaning internally; there is no search or chat endpoint yet, that is Phase 4+).
+What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents two ways** (by meaning and by exact words) with page citations and per-stage timings. There is no chat or generated answer yet; that is Phase 6.
 
 ## Quick start (local development)
 
@@ -90,6 +91,34 @@ Look at the vectors yourself: open the Qdrant dashboard at http://localhost:6333
 
 **A known limitation, on purpose**: dense retrieval alone sometimes ranks a related chunk above the one with the exact answer (in the sample data, the "carry-forward" chunk scores 0.674 versus 0.663 for the chunk stating "24 days" for the question "How many vacation days...?"). The answer is in the top 2, which is what a first stage must guarantee. BM25 fusion (Phase 5) and a cross-encoder reranker will pick the right one; the evaluation module (Phase 9) will measure the improvement.
 
+## How retrieval works (Phase 4)
+
+`POST /api/search` runs only the retrieval step (no LLM), so you can see exactly which chunks an answer would be built from.
+
+```json
+{ "query": "How many vacation days do staff get?", "mode": "semantic", "top_k": 5, "document_ids": ["<uuid>", "..."] }
+```
+
+`mode` is `semantic` or `keyword` (Phase 5 adds `hybrid`). `document_ids` is optional: omit it to search all your documents, send `[]` to search none. The response lists chunks with `rank`, `score`, `document_name`, `page_start`/`page_end`, `section`, `text`, plus `retrieval.timings` (e.g. `embed_ms`, `vector_search_ms`).
+
+| | Semantic (`semantic`) | Keyword (`keyword`) |
+|---|---|---|
+| Matches | meaning ("vacation" finds "annual leave") | exact words ("EXP-4417", "26 weeks") |
+| How | embed the question, nearest vectors in Qdrant (cosine similarity) | BM25 over an in-memory inverted index |
+| Strong at | paraphrases, synonyms, vague questions | numbers, names, codes, rare terms |
+| Weak at | exact numbers and identifiers | any word that is not literally in the text |
+| Score | cosine similarity (about 0 to 1) | BM25 (unbounded; only comparable within one query) |
+
+**BM25 in one formula**: `score = sum over query words of idf(word) * tf * (k1 + 1) / (tf + k1 * (1 - b + b * length / avg_length))`. `idf` makes rare words count more (`ln(1 + (N - df + 0.5) / (df + 0.5))`, never negative), `tf` saturates so the tenth repeat adds little (`k1 = 1.5`), and `b = 0.75` penalises chunks longer than average. It is implemented from scratch in `services/bm25_service.py` and tested against hand-computed numbers (`tests/test_bm25.py`). The tokenizer (`utils/tokenizer.py`) lowercases, keeps numbers, drops common English stopwords and does no stemming (so "vacations" does not match "vacation": one more reason to combine it with semantic search).
+
+**Security and caching**
+- Semantic: the Qdrant query always carries `owner_id` (Phase 3). Keyword: each user's index is built only from their own ready chunks (owner filtered on both tables before tokenising) and cached per user.
+- The cache signature is the list of the user's ready documents with their versions, so upload, delete or re-processing rebuilds the index on the next search; stale or cross-user results are impossible.
+- A document filter naming someone else's (or a non-existent) document is `404`, indistinguishable from "unknown". Not-ready documents are never searchable. A selection is applied *before* ranking, so `top_k` is never wasted on excluded documents.
+- Logs record mode, counts and timings, never the query text or chunk text. Query length and `top_k` are capped.
+
+**What you will observe (and why Phase 5 exists)**: on the sample data the question "How many vacation days do employees get?" has no word in common with the policies, so keyword search can only match "days" and "employees", while semantic search finds the leave chunks. The reverse holds for `26 weeks maternity`. Across the four near-identical sample files (2023/2024, PDF/DOCX), semantic search returns three copies of the same "carry-forward" chunk and ranks the chunk stating "24 days" 5th and 7th of 12. Neither retriever is enough alone; Phase 5 fuses both rankings with Reciprocal Rank Fusion and reorders with a cross-encoder, and Phase 9 measures the gain.
+
 ## API (Phase 2)
 
 | Method | Path | Purpose |
@@ -102,6 +131,7 @@ Look at the vectors yourself: open the Qdrant dashboard at http://localhost:6333
 | GET | `/api/documents/{id}` | Document details |
 | GET | `/api/documents/{id}/status` | Processing status and error message |
 | GET | `/api/documents/{id}/chunks` | Inspect the stored chunks |
+| POST | `/api/search` | Retrieve chunks: `semantic` or `keyword`, optional `top_k` and `document_ids` |
 | DELETE | `/api/documents/{id}` | Delete the document, its vectors, its chunks and its file |
 
 Another user's document returns `404`, never `403`, so IDs cannot be probed.
@@ -127,6 +157,12 @@ A previous `uvicorn --reload` can leave an orphaned worker that keeps serving po
 
 **Frontend shows "Cannot reach the backend API" / `ECONNREFUSED` in the Vite log**
 The backend is not running on port 8000. Start it (step 3 above).
+
+**Every semantic search takes ~4 seconds (Windows)**
+Use `127.0.0.1`, not `localhost`, in `QDRANT_URL` and `DATABASE_URL`. On Windows `localhost` is tried over IPv6 (`::1`) first, and each new connection waits about 2 seconds before falling back to IPv4. Measured here: 2070 ms per Qdrant request via `localhost`, 9 ms via `127.0.0.1`. The defaults and `.env.example` already use `127.0.0.1`; an older `.env` copied from Phase 1 may still say `localhost`. `retrieval.timings` in the search response shows where time goes.
+
+**`uvicorn --reload` serves old code after edits (Windows)**
+The reloader's worker processes can outlive their parent and keep answering on port 8000. If `/openapi.json` lacks a route you just added, list `python.exe` processes whose parent no longer exists and stop them, then start the backend again. Running without `--reload` while verifying avoids it.
 
 **Documents become `ready` but nothing is in Qdrant / `embedding_model` is empty**
 Almost always the stale-server problem above: an old backend (pre-Phase 3) is still answering on port 8000. Stop every leftover `python.exe` that belongs to the old server, start the backend again, and run `python -m scripts.reindex`.
