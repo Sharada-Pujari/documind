@@ -12,7 +12,19 @@ from app.core.config import Settings, get_settings
 from app.core.security import decode_access_token
 from app.database.postgres import get_db
 from app.models.user import User
+from app.services.embedding_service import Embedder, get_embedder
 from app.services.user_service import get_user
+from app.services.vector_store_service import VectorStore, get_vector_store
+
+def provide_embedder(settings: Settings = Depends(get_settings)) -> Embedder:
+    """Overridable in tests with a fast fake embedder."""
+    return get_embedder(settings)
+
+
+def provide_vector_store(settings: Settings = Depends(get_settings)) -> VectorStore:
+    """Overridable in tests with an in-memory Qdrant."""
+    return get_vector_store(settings)
+
 
 # `tokenUrl` makes Swagger UI's "Authorize" button work: log in once, every call is authenticated.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")

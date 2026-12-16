@@ -6,7 +6,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, provide_embedder, provide_vector_store
 from app.core.config import Settings, get_settings
 from app.database.postgres import get_db, get_session_factory
 from app.models.document import Document
@@ -21,7 +21,9 @@ from app.schemas.document import (
     UploadResult,
 )
 from app.services import document_service
+from app.services.embedding_service import Embedder
 from app.services.ingestion_service import process_document
+from app.services.vector_store_service import VectorStore, VectorStoreError
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -43,6 +45,8 @@ def upload_documents(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     session_factory: Callable[[], Session] = Depends(get_session_factory),
+    embedder: Embedder = Depends(provide_embedder),
+    vector_store: VectorStore = Depends(provide_vector_store),
 ) -> UploadResponse:
     """Validate and store each file, then process it in the background (poll ``/status``).
 
@@ -72,7 +76,9 @@ def upload_documents(
                 )
             )
         else:
-            background.add_task(process_document, outcome.document.id, session_factory, settings)
+            background.add_task(
+                process_document, outcome.document.id, session_factory, settings, embedder, vector_store
+            )
             results.append(
                 UploadResult(
                     filename=name, outcome="accepted", document=DocumentOut.model_validate(outcome.document)
@@ -128,9 +134,15 @@ def delete_document(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
+    vector_store: VectorStore = Depends(provide_vector_store),
 ) -> Response:
     try:
-        document_service.delete_document(db, user.id, document_id, settings)
+        document_service.delete_document(db, user.id, document_id, settings, vector_store)
     except document_service.DocumentNotFound:
         raise _NOT_FOUND from None
+    except VectorStoreError:
+        # Nothing was deleted, so the client can simply retry.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The vector store is unavailable. The document was not deleted; try again."
+        ) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)

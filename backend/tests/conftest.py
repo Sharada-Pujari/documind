@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  (register models on Base.metadata)
-from app.api.deps import get_settings
+from app.api.deps import get_settings, provide_embedder, provide_vector_store
 from app.core.config import Settings
 from app.database.postgres import Base, get_db, get_session_factory
 from app.main import create_app
+from app.services.vector_store_service import VectorStore
+from tests.fakes import FAKE_DIM, FakeEmbedder
 
 
 @pytest.fixture
@@ -39,7 +42,19 @@ def session_factory():
 
 
 @pytest.fixture
-def client(settings, session_factory) -> TestClient:
+def embedder() -> FakeEmbedder:
+    return FakeEmbedder()
+
+
+@pytest.fixture
+def vector_store() -> VectorStore:
+    # Qdrant's in-process mode: same client API and filter semantics, no server needed.
+    # A tiny upsert batch makes every test exercise the batching code path.
+    return VectorStore(QdrantClient(":memory:"), "test_chunks", FAKE_DIM, upsert_batch=4)
+
+
+@pytest.fixture
+def client(settings, session_factory, embedder, vector_store) -> TestClient:
     app = create_app()
 
     def override_db():
@@ -49,6 +64,8 @@ def client(settings, session_factory) -> TestClient:
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_db] = override_db
     app.dependency_overrides[get_session_factory] = lambda: session_factory
+    app.dependency_overrides[provide_embedder] = lambda: embedder
+    app.dependency_overrides[provide_vector_store] = lambda: vector_store
     return TestClient(app)
 
 

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.models.document import Chunk, Document, DocumentStatus
 from app.models.user import User
+from app.services.vector_store_service import VectorStore
 
 _READ_BLOCK = 1024 * 1024
 _MAX_DOCX_UNCOMPRESSED = 500 * 1024 * 1024  # zip-bomb guard
@@ -183,11 +184,19 @@ def list_chunks(
     return list(items), total
 
 
-def delete_document(db: Session, owner_id: uuid.UUID, document_id: uuid.UUID, settings: Settings) -> None:
+def delete_document(
+    db: Session,
+    owner_id: uuid.UUID,
+    document_id: uuid.UUID,
+    settings: Settings,
+    vector_store: VectorStore,
+) -> None:
     document = get_owned_document(db, owner_id, document_id)
     file_path = settings.upload_dir.resolve() / document.storage_path
-    # Phase 3 adds: delete this document's vectors from Qdrant *before* the rows below, so a
-    # failure leaves a retryable document instead of orphaned, still-searchable vectors.
+    # Vectors first: if Qdrant is unavailable this raises, nothing else has changed and the
+    # user can retry. The reverse order could leave orphaned vectors that stay searchable
+    # after the user believes the document is gone.
+    vector_store.delete_document(owner_id, document.id)
     db.execute(delete(Chunk).where(Chunk.document_id == document.id))
     db.delete(document)
     db.commit()
