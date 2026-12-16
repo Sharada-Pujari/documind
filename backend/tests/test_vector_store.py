@@ -153,3 +153,31 @@ def test_backend_failures_become_safe_errors(alice):
     with pytest.raises(VectorStoreError) as info:
         store.count(alice)
     assert "password" not in str(info.value)  # connection details never leak
+
+
+def test_a_known_collection_is_not_re_checked_on_every_search(alice):
+    client = QdrantClient(":memory:")
+    store = VectorStore(client, "spy_chunks", FAKE_DIM)
+    store.upsert([point("alpha beta", alice, uuid.uuid4())])
+    calls = []
+    original = client.collection_exists
+    client.collection_exists = lambda *a, **k: calls.append(1) or original(*a, **k)  # type: ignore[method-assign]
+    vector = FakeEmbedder().embed_query("alpha")
+    for _ in range(3):
+        assert store.search(vector, alice, 5)
+    assert calls == []  # latency matters: each avoided call is a network round trip
+
+
+def test_store_recovers_after_the_collection_is_dropped(alice):
+    client = QdrantClient(":memory:")
+    store = VectorStore(client, "drop_chunks", FAKE_DIM)
+    doc = uuid.uuid4()
+    store.upsert([point("alpha beta", alice, doc)])
+    vector = FakeEmbedder().embed_query("alpha")
+    client.delete_collection("drop_chunks")
+
+    with pytest.raises(VectorStoreError):
+        store.search(vector, alice, 5)  # the failure is surfaced safely, and the cached belief is dropped
+    assert store.search(vector, alice, 5) == []  # now it checks again and reports "nothing there"
+    store.upsert([point("alpha beta", alice, doc)])  # a write re-creates the collection
+    assert len(store.search(vector, alice, 5)) == 1

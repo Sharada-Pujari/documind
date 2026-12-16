@@ -60,6 +60,7 @@ class VectorStore:
         self._dimension = dimension
         self._upsert_batch = upsert_batch
         self._ready = False
+        self._known_to_exist = False  # remembers a positive answer to save a network round trip
         self._lock = threading.Lock()
 
     @property
@@ -67,6 +68,19 @@ class VectorStore:
         return self._collection
 
     # ------------------------------------------------------------ collection
+    def _collection_exists(self) -> bool:
+        """Does the collection exist? A positive answer is cached for the process lifetime: it
+        saves one request per search, and if the collection is dropped behind our back the next
+        query fails, which resets the cache (see ``_forget``)."""
+        if self._known_to_exist:
+            return True
+        self._known_to_exist = bool(self._client.collection_exists(self._collection))
+        return self._known_to_exist
+
+    def _forget(self) -> None:
+        self._known_to_exist = False
+        self._ready = False
+
     def ensure_collection(self) -> None:
         """Create the collection (cosine distance) and payload indexes if missing.
 
@@ -96,6 +110,7 @@ class VectorStore:
             except Exception as exc:  # noqa: BLE001
                 raise VectorStoreError("The vector store is unavailable.") from exc
             self._ready = True
+            self._known_to_exist = True
 
     def _check_dimension(self) -> None:
         params = self._client.get_collection(self._collection).config.params.vectors
@@ -125,7 +140,7 @@ class VectorStore:
         """Remove every vector of one document. Filtering on the owner as well means a
         bug can never delete another user's data."""
         try:
-            if not self._client.collection_exists(self._collection):
+            if not self._collection_exists():
                 return
             self._client.delete(
                 self._collection,
@@ -140,6 +155,7 @@ class VectorStore:
                 wait=True,
             )
         except Exception as exc:  # noqa: BLE001
+            self._forget()
             raise VectorStoreError("Could not delete vectors from the vector store.") from exc
 
     # ---------------------------------------------------------------- reads
@@ -148,10 +164,11 @@ class VectorStore:
         if document_id is not None:
             must.append(qm.FieldCondition(key="document_id", match=qm.MatchValue(value=str(document_id))))
         try:
-            if not self._client.collection_exists(self._collection):
+            if not self._collection_exists():
                 return 0
             return self._client.count(self._collection, count_filter=qm.Filter(must=must), exact=True).count
         except Exception as exc:  # noqa: BLE001
+            self._forget()
             raise VectorStoreError("Could not query the vector store.") from exc
 
     def search(
@@ -174,7 +191,7 @@ class VectorStore:
                 qm.FieldCondition(key="document_id", match=qm.MatchAny(any=[str(d) for d in document_ids]))
             )
         try:
-            if not self._client.collection_exists(self._collection):
+            if not self._collection_exists():
                 return []
             response = self._client.query_points(
                 self._collection,
@@ -184,6 +201,7 @@ class VectorStore:
                 with_payload=True,
             )
         except Exception as exc:  # noqa: BLE001
+            self._forget()
             raise VectorStoreError("Could not query the vector store.") from exc
         return [SearchHit(str(p.id), p.score, dict(p.payload or {})) for p in response.points]
 
