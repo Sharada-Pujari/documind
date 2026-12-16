@@ -95,6 +95,44 @@ def main(base: str) -> int:
     check("other user's search finds nothing of mine", store.search(query, other_id, limit=5) == [])
     check("selecting no documents returns nothing", store.search(query, my_id, limit=5, document_ids=[]) == [])
 
+    # ---- Phase 4: the search endpoint, semantic vs keyword, on the live stack
+    print("Searching through POST /api/search...")
+
+    def run_search(headers, query, mode, **extra):
+        return client.post("/search", headers=headers, json={"query": query, "mode": mode, **extra})
+
+    def show(query: str) -> dict[str, list[dict]]:
+        found = {}
+        for mode in ("semantic", "keyword"):
+            body = run_search(me, query, mode, top_k=3).json()
+            found[mode] = body["results"]
+            print(f"    [{mode:8}] {query!r} ({body['retrieval']['took_ms']} ms: {body['retrieval']['timings']})")
+            for r in body["results"]:
+                print(f"        #{r['rank']} {r['score']:7.3f}  {r['document_name']} p.{r['page_start']}-{r['page_end']}  {r['text'][:50]!r}")
+            if not body["results"]:
+                print("        (no results)")
+        return found
+
+    synonym = show("How many vacation days do employees get?")
+    check("keyword search has nothing for a synonym ('vacation' is not in any document)", run_search(me, "vacation", "keyword").json()["results"] == [])
+    # Capability check, scoped to one document: embeddings bridge "vacation" -> "annual leave".
+    one_doc = run_search(me, "How many vacation days do employees get?", "semantic", top_k=2, document_ids=[pdf_id]).json()["results"]
+    check("semantic search answers the synonym question (within one document, top-2)", any("24 days" in r["text"] for r in one_doc))
+    # Honest diagnostics across the whole library: near-duplicate files (2023/2024, pdf/docx) can fill
+    # the top-K with copies of one chunk and push the answer down. Rerank/dedup in Phase 5 address this.
+    everything = run_search(me, "How many vacation days do employees get?", "semantic", top_k=12).json()["results"]
+    answer_ranks = [r["rank"] for r in everything if "24 days" in r["text"] and r["document_name"].startswith("hr_leave_policy_2024")]
+    print(f"    (info) answer chunk of the 2024 files ranks {answer_ranks} of 12 across all four documents")
+    exact = show("26 weeks maternity")
+    check("keyword search pins the exact number", "26 weeks" in exact["keyword"][0]["text"])
+    show("sick leave medical certificate")
+    check("semantic results are only my documents", {r["document_id"] for r in synonym["semantic"]} <= set(ids.values()))
+    check("search filter by one document works", {r["document_id"] for r in run_search(me, "annual leave", "keyword", document_ids=[pdf_id]).json()["results"]} == {pdf_id})
+    for mode in ("semantic", "keyword"):
+        check(f"other user finds nothing ({mode})", run_search(other, "annual leave", mode).json()["results"] == [])
+        check(f"foreign document id in a filter is 404 ({mode})", run_search(other, "annual leave", mode, document_ids=[pdf_id]).status_code == 404)
+    check("search without a token is 401", client.post("/search", json={"query": "leave"}).status_code == 401)
+
     dup = client.post("/documents/upload", headers=me, files=[("files", ("copy.pdf", (SAMPLES / NAMES[1]).read_bytes()))])
     check("duplicate content detected", dup.json()["results"][0]["outcome"] == "duplicate")
 
