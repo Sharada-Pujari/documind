@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     embedding_query_instruction: str = "Represent this sentence for searching relevant passages: "
     qdrant_upsert_batch: int = Field(128, gt=0)
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    warmup_models: bool = True  # load the models in the background at server start (see core/warmup.py)
+    rerank_batch_size: int = Field(16, gt=0)
+    rerank_max_length: int = Field(512, gt=0)  # tokens of (query + chunk) the cross-encoder reads
 
     # --- Retrieval ---------------------------------------------------------
     retrieval_top_k: int = Field(5, gt=0)
