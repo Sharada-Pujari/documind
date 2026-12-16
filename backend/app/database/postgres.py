@@ -30,6 +30,12 @@ def _session_factory() -> sessionmaker[Session]:
     return sessionmaker(bind=get_engine(), autoflush=False, expire_on_commit=False)
 
 
+def get_session_factory() -> sessionmaker[Session]:
+    """Dependency for background jobs: they outlive the request, so they must open their
+    own session rather than reuse the request-scoped one."""
+    return _session_factory()
+
+
 def get_db() -> Iterator[Session]:
     """FastAPI dependency yielding a session that is always closed."""
     session = _session_factory()()
