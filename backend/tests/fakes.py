@@ -39,3 +39,25 @@ class FakeEmbedder:
 class ExplodingEmbedder(FakeEmbedder):
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         raise RuntimeError("simulated model failure with secret detail")
+
+
+class FakeReranker:
+    """Deterministic stand-in for the cross-encoder: counts distinct query words found in the passage.
+    Records every call so tests can see exactly which passages the reranker was shown."""
+
+    model_name = "fake-overlap-reranker"
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, query: str, passages) -> list[float]:
+        self.calls.append((query, list(passages)))
+        wanted = set(re.findall(r"[a-z0-9]+", query.lower()))
+        return [float(len(wanted & set(re.findall(r"[a-z0-9]+", p.lower())))) for p in passages]
+
+
+class ExplodingReranker(FakeReranker):
+    def score(self, query: str, passages) -> list[float]:
+        from app.services.reranker_service import RerankerError
+
+        raise RerankerError("The reranking model could not be run.")
