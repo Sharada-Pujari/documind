@@ -103,12 +103,13 @@ def main(base: str) -> int:
 
     def show(query: str) -> dict[str, list[dict]]:
         found = {}
-        for mode in ("semantic", "keyword"):
+        for mode in ("semantic", "keyword", "hybrid"):
             body = run_search(me, query, mode, top_k=3).json()
             found[mode] = body["results"]
             print(f"    [{mode:8}] {query!r} ({body['retrieval']['took_ms']} ms: {body['retrieval']['timings']})")
             for r in body["results"]:
-                print(f"        #{r['rank']} {r['score']:7.3f}  {r['document_name']} p.{r['page_start']}-{r['page_end']}  {r['text'][:50]!r}")
+                origin = f"  dense#{r['dense_rank']} kw#{r['keyword_rank']}" if mode == "hybrid" else ""
+                print(f"        #{r['rank']} {r['score']:7.3f}  {r['document_name']} p.{r['page_start']}-{r['page_end']}  {r['text'][:40]!r}{origin}")
             if not body["results"]:
                 print("        (no results)")
         return found
@@ -118,17 +119,40 @@ def main(base: str) -> int:
     # Capability check, scoped to one document: embeddings bridge "vacation" -> "annual leave".
     one_doc = run_search(me, "How many vacation days do employees get?", "semantic", top_k=2, document_ids=[pdf_id]).json()["results"]
     check("semantic search answers the synonym question (within one document, top-2)", any("24 days" in r["text"] for r in one_doc))
-    # Honest diagnostics across the whole library: near-duplicate files (2023/2024, pdf/docx) can fill
-    # the top-K with copies of one chunk and push the answer down. Rerank/dedup in Phase 5 address this.
-    everything = run_search(me, "How many vacation days do employees get?", "semantic", top_k=12).json()["results"]
-    answer_ranks = [r["rank"] for r in everything if "24 days" in r["text"] and r["document_name"].startswith("hr_leave_policy_2024")]
-    print(f"    (info) answer chunk of the 2024 files ranks {answer_ranks} of 12 across all four documents")
+    # Phase 5 measurement across the whole library. Near-duplicate files (2023/2024, pdf/docx) fill the
+    # top-K with copies of one chunk, which pushed the answer chunk of the 2024 files down to 5th/7th
+    # with semantic search alone. Where does it land with fusion and with the cross-encoder?
+    question = "How many vacation days do employees get?"
+    print(f"    Rank of the 2024 'annual leave: 24 days' chunk (of 12 candidates) for {question!r}:")
+    best_rank = {}
+    for label, mode, extra in (
+        ("semantic only", "semantic", {}),
+        ("keyword only", "keyword", {}),
+        ("hybrid, RRF only", "hybrid", {"rerank": False}),
+        ("hybrid + cross-encoder", "hybrid", {"rerank": True}),
+    ):
+        listed = run_search(me, question, mode, top_k=12, **extra).json()["results"]
+        ranks = [r["rank"] for r in listed if "24 days" in r["text"] and r["document_name"].startswith("hr_leave_policy_2024")]
+        best_rank[label] = min(ranks) if ranks else None
+        print(f"      {label:24} -> ranks {ranks or 'not found'}")
+    # A claim we can actually stand behind: fusing the two lists lifted the answer from 5th (semantic) into the top 3.
+    check("RRF fusion lifts the answer chunk into the top 3 (semantic alone had it 5th)",
+          best_rank["hybrid, RRF only"] is not None and best_rank["hybrid, RRF only"] <= 3)
+    if (best_rank["hybrid + cross-encoder"] or 99) > (best_rank["hybrid, RRF only"] or 99):
+        print("    (note) the cross-encoder moved the answer DOWN from rank "
+              f"{best_rank['hybrid, RRF only']} to {best_rank['hybrid + cross-encoder']} on this corpus. "
+              "It prefers the 'carry-forward' chunk, which repeats the words 'annual leave days'. "
+              "Phase 9 evaluates this on a labelled set instead of anecdotes.")
     exact = show("26 weeks maternity")
     check("keyword search pins the exact number", "26 weeks" in exact["keyword"][0]["text"])
     show("sick leave medical certificate")
     check("semantic results are only my documents", {r["document_id"] for r in synonym["semantic"]} <= set(ids.values()))
     check("search filter by one document works", {r["document_id"] for r in run_search(me, "annual leave", "keyword", document_ids=[pdf_id]).json()["results"]} == {pdf_id})
-    for mode in ("semantic", "keyword"):
+    hyb = run_search(me, "annual leave", "hybrid", top_k=3).json()
+    check("hybrid reports that the cross-encoder ran", hyb["retrieval"]["reranked"] is True and hyb["retrieval"]["score_type"] == "cross_encoder")
+    check("hybrid with rerank=false is plain RRF", run_search(me, "annual leave", "hybrid", rerank=False).json()["retrieval"]["score_type"] == "rrf")
+    print(f"    hybrid timings: {hyb['retrieval']['timings']}  candidates: {hyb['retrieval']['candidates']}")
+    for mode in ("semantic", "keyword", "hybrid"):
         check(f"other user finds nothing ({mode})", run_search(other, "annual leave", mode).json()["results"] == [])
         check(f"foreign document id in a filter is 404 ({mode})", run_search(other, "annual leave", mode, document_ids=[pdf_id]).status_code == 404)
     check("search without a token is 401", client.post("/search", json={"query": "leave"}).status_code == 401)
