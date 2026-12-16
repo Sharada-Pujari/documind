@@ -22,7 +22,7 @@ services:
       retries: 10
 
   qdrant:
-    image: qdrant/qdrant:v1.12.4
+    image: qdrant/qdrant:v1.17.0
     ports:
       - "127.0.0.1:6333:6333"
     volumes:
@@ -42,6 +42,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - uploads_data:/app/uploads
+      - hf_cache:/models
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,3 +53,4 @@ volumes:
   postgres_data:
   qdrant_data:
   uploads_data:
+  hf_cache:

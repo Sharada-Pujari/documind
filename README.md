@@ -9,11 +9,12 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 | Phase | Status |
 |---|---|
 | 1. Foundation: config, FastAPI skeleton, Postgres/Qdrant clients, health checks, frontend scaffold, Docker | done |
-| 2. Auth, upload, validation, extraction, cleaning, chunking, background ingestion | **done** |
-| 3. Embeddings + Qdrant storage and deletion | next |
-| 4-10. Retrieval, reranking, LLM answers, citations, UI, evaluation, hardening | planned |
+| 2. Auth, upload, validation, extraction, cleaning, chunking, background ingestion | done |
+| 3. Embeddings + Qdrant storage, deletion and re-indexing | **done** |
+| 4. Semantic retrieval API and BM25 | next |
+| 5-10. Fusion, reranking, LLM answers, citations, UI, evaluation, hardening | planned |
 
-What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks (text, page range, section), list/delete documents, strict per-user isolation. Nothing is searchable yet: that starts in Phase 3.
+What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks (text, page range, section), list/delete documents, strict per-user isolation, and every chunk is embedded and stored in Qdrant (searchable by meaning internally; there is no search or chat endpoint yet, that is Phase 4+).
 
 ## Quick start (local development)
 
@@ -67,7 +68,27 @@ upload -> validate -> hash/dedupe -> store file -> [202 returned]
 3. **Extraction** (`extraction_service`): PyMuPDF reads PDFs page by page in layout-block order; python-docx walks paragraphs and tables in document order; TXT is decoded as UTF-8 or Windows-1252. PDFs have real page numbers. DOCX/TXT have none, so text is grouped into *estimated* pages (explicit page breaks respected) and the document is flagged `page_basis: "estimated"`. Scanned/image-only and password-protected PDFs fail with a clear message (OCR is not supported).
 4. **Cleaning** (`utils/text_cleaner.py`): Unicode normalisation, de-hyphenation of `cal-\nendar`, re-joining hard-wrapped lines into paragraphs, and removal of running headers/footers and page numbers (a line repeated at the edges of at least half the pages).
 5. **Chunking** (`utils/chunking.py`): packs whole paragraphs and sentences up to `CHUNK_SIZE` characters, with `CHUNK_OVERLAP` characters repeated between neighbours. Headings are kept with the text they introduce. Each chunk records its page range and section heading.
-6. **Persistence**: chunks are saved to PostgreSQL with `owner_id`, `document_id`, document name, page range, chunk index and metadata. Phase 3 adds embedding and the Qdrant upsert before the status becomes `ready`.
+6. **Persistence and indexing**: chunks are saved to PostgreSQL (`owner_id`, `document_id`, document name, page range, chunk index, metadata, embedding model), embedded, and upserted to Qdrant. Only then does the status become `ready` (see Phase 3 below).
+
+## How embeddings and the vector store work (Phase 3)
+
+```
+chunks --(BAAI/bge-small-en-v1.5)--> 384-d unit vectors --> Qdrant collection "documind_chunks"
+                                                              point id = chunk UUID
+                                                              payload  = owner_id, document_id, document_name,
+                                                                         pages, section, text, embedding_model, version
+```
+
+- **Embeddings** (`embedding_service`): a sentence-transformer maps text to a 384-number vector so that texts with similar *meaning* are close, even with no shared words ("vacation days" finds "annual leave"). Vectors are L2-normalised, so cosine similarity equals the dot product. The model loads once (lazily, thread-safe) and its output size is checked against `EMBEDDING_DIMENSION`.
+- **Query vs document asymmetry**: BGE models are trained so a *question* starts with an instruction prefix while *documents* do not. `embed_query` adds it (configurable, see `EMBEDDING_QUERY_INSTRUCTION`), `embed_documents` never does. Changing the prefix does not need re-indexing, changing the model does.
+- **Two stores, one source of truth**: PostgreSQL holds the authoritative chunks; Qdrant is a derived index that can always be rebuilt. The chunk's UUID is the Qdrant point id, so the two are joined without a lookup table.
+- **Consistency**: rows are flushed, vectors upserted, then the PostgreSQL transaction commits. If embedding or upsert fails, the transaction rolls back, any vectors are removed and the document is marked `failed` with a message. Delete removes vectors first, so a failure never leaves searchable vectors for a deleted document (the API returns 503 and the document stays).
+- **Isolation by construction**: `VectorStore.search` *requires* an `owner_id` and always puts it in the Qdrant filter, so one user's query can never see another user's vectors. `document_ids=None` means "all my documents"; an empty list means "none".
+- **Re-indexing**: `python -m scripts.reindex` re-embeds documents that are not `ready` or were indexed before Phase 3 (`--all`, `--document-id <uuid>` to select). Each run bumps the document version so caches keyed on it are invalidated.
+
+Look at the vectors yourself: open the Qdrant dashboard at http://localhost:6333/dashboard, collection `documind_chunks`.
+
+**A known limitation, on purpose**: dense retrieval alone sometimes ranks a related chunk above the one with the exact answer (in the sample data, the "carry-forward" chunk scores 0.674 versus 0.663 for the chunk stating "24 days" for the question "How many vacation days...?"). The answer is in the top 2, which is what a first stage must guarantee. BM25 fusion (Phase 5) and a cross-encoder reranker will pick the right one; the evaluation module (Phase 9) will measure the improvement.
 
 ## API (Phase 2)
 
@@ -81,7 +102,7 @@ upload -> validate -> hash/dedupe -> store file -> [202 returned]
 | GET | `/api/documents/{id}` | Document details |
 | GET | `/api/documents/{id}/status` | Processing status and error message |
 | GET | `/api/documents/{id}/chunks` | Inspect the stored chunks |
-| DELETE | `/api/documents/{id}` | Delete the document, its chunks and its file |
+| DELETE | `/api/documents/{id}` | Delete the document, its vectors, its chunks and its file |
 
 Another user's document returns `404`, never `403`, so IDs cannot be probed.
 
@@ -92,7 +113,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Unit tests run on in-memory SQLite and generate real PDF and DOCX files with PyMuPDF/python-docx. The migration and the live flow are verified against PostgreSQL by `scripts.smoke_test`.
+Unit tests run on in-memory SQLite and an in-memory Qdrant, and generate real PDF and DOCX files with PyMuPDF/python-docx. A fast fake embedder is used for pipeline tests; tests marked `model` load the real BGE model (downloaded on first run, ~130 MB) and check real semantic retrieval. Skip them with `pytest -m "not model"`. The migration and the live flow (Postgres + Qdrant + the real model, including vector counts, search, isolation and deletion) are verified by `scripts.smoke_test` against a running backend.
 
 Sample documents in `sample_docs/` are generated by `python -m scripts.make_sample_docs` (two versions of a leave policy with deliberately different numbers, reused later for comparison and evaluation).
 
@@ -106,3 +127,12 @@ A previous `uvicorn --reload` can leave an orphaned worker that keeps serving po
 
 **Frontend shows "Cannot reach the backend API" / `ECONNREFUSED` in the Vite log**
 The backend is not running on port 8000. Start it (step 3 above).
+
+**Documents become `ready` but nothing is in Qdrant / `embedding_model` is empty**
+Almost always the stale-server problem above: an old backend (pre-Phase 3) is still answering on port 8000. Stop every leftover `python.exe` that belongs to the old server, start the backend again, and run `python -m scripts.reindex`.
+
+**The first upload is slow**
+The embedding model (~130 MB) is downloaded from Hugging Face and loaded the first time it is used; later runs use the local cache. In Docker the cache lives in the `hf_cache` volume.
+
+**`Qdrant client version ... is incompatible with server version ...`**
+Keep the `qdrant-client` minor version within one of the Qdrant server image (`requirements.txt` and `docker-compose.yml` are pinned together: client 1.16-1.17, server v1.17).

@@ -7,16 +7,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# CPU-only PyTorch first: the default wheel drags in multi-GB CUDA libraries we do not need.
+# sentence-transformers then sees torch as already satisfied.
+RUN pip install torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install -r requirements.txt
 
 COPY app ./app
 COPY alembic.ini ./
 COPY alembic ./alembic
 
 # Run as an unprivileged user; uploads live on a mounted volume.
+# Downloaded Hugging Face models are cached in /models (a volume) so they survive rebuilds.
+ENV HF_HOME=/models
 RUN useradd --create-home --uid 1000 appuser \
-    && mkdir -p /app/uploads \
-    && chown -R appuser:appuser /app
+    && mkdir -p /app/uploads /models \
+    && chown -R appuser:appuser /app /models
 USER appuser
 
 EXPOSE 8000
