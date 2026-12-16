@@ -37,6 +37,11 @@ On macOS/Linux use `python3.12 -m venv .venv` and `source .venv/bin/activate`.
 
 Run the backend tests: `cd backend && .\.venv\Scripts\python.exe -m pytest`.
 
+## Troubleshooting
+
+**`ports are not available ... bind: An attempt was made to access a socket in a way forbidden by its access permissions`**
+Something else already owns that host port (typically a PostgreSQL installed natively on Windows, on 5432/5433), or Windows has reserved it. Check with `Get-NetTCPConnection -State Listen | Where LocalPort -eq 5432` and `netsh interface ipv4 show excludedportrange protocol=tcp`. DocuMind publishes Postgres on host port **5442** by default to avoid this. To change it, set `POSTGRES_PORT` and the port inside `DATABASE_URL` in `.env` to the same value.
+
 ## Verify Phase 1
 
 | Check | Expected |
