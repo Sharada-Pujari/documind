@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     app_env: Literal["development", "production", "test"] = "development"
     app_secret_key: SecretStr = SecretStr(PLACEHOLDER_SECRET)
     access_token_expire_minutes: int = Field(60, gt=0)
+    jwt_algorithm: str = "HS256"
+    allow_registration: bool = True
+    jwt_algorithm: str = "HS256"
+    allow_registration: bool = True
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
     # --- Database ----------------------------------------------------------
@@ -47,6 +51,12 @@ class Settings(BaseSettings):
     upload_dir: Path = Path("./uploads")
     max_upload_mb: int = Field(25, gt=0)
     allowed_extensions: Annotated[list[str], NoDecode] = ["pdf", "docx", "txt"]
+    max_files_per_upload: int = Field(20, gt=0)
+    # DOCX/TXT have no reliable page concept, so text is grouped into "estimated pages".
+    pseudo_page_chars: int = Field(3000, gt=0)
+    max_files_per_upload: int = Field(20, gt=0)
+    # DOCX/TXT have no reliable page concept, so text is grouped into "estimated pages".
+    pseudo_page_chars: int = Field(3000, gt=0)
 
     # --- Chunking ----------------------------------------------------------
     chunk_size: int = Field(800, gt=0)

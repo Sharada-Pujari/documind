@@ -1,0 +1,42 @@
+"""Shared FastAPI dependencies."""
+
+from __future__ import annotations
+
+import uuid
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings, get_settings
+from app.core.security import decode_access_token
+from app.database.postgres import get_db
+from app.models.user import User
+from app.services.user_service import get_user
+
+# `tokenUrl` makes Swagger UI's "Authorize" button work: log in once, every call is authenticated.
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+_CREDENTIALS_ERROR = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="Invalid or expired credentials.",
+    headers={"WWW-Authenticate": "Bearer"},
+)
+
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> User:
+    subject = decode_access_token(token, settings)
+    if subject is None:
+        raise _CREDENTIALS_ERROR
+    try:
+        user_id = uuid.UUID(subject)
+    except ValueError:
+        raise _CREDENTIALS_ERROR from None
+    user = get_user(db, user_id)
+    if user is None or not user.is_active:
+        raise _CREDENTIALS_ERROR
+    return user
