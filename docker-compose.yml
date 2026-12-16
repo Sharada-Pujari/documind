@@ -10,7 +10,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-documind_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-documind}
     ports:
-      - "127.0.0.1:5432:5432"
+      # Host port defaults to 5442 so it does not clash with PostgreSQL servers installed
+      # natively on the machine (commonly 5432/5433). Inside Compose the port is still 5432.
+      - "127.0.0.1:${POSTGRES_PORT:-5442}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

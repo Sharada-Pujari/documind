@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
     # --- Database ----------------------------------------------------------
-    database_url: str = "postgresql+psycopg://documind:documind_dev_password@localhost:5432/documind"
+    database_url: str = "postgresql+psycopg://documind:documind_dev_password@localhost:5442/documind"
 
     # --- Qdrant ------------------------------------------------------------
     qdrant_url: str = "http://localhost:6333"
