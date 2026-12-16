@@ -10,6 +10,8 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY app ./app
+COPY alembic.ini ./
+COPY alembic ./alembic
 
 # Run as an unprivileged user; uploads live on a mounted volume.
 RUN useradd --create-home --uid 1000 appuser \
@@ -18,4 +20,5 @@ RUN useradd --create-home --uid 1000 appuser \
 USER appuser
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Apply pending database migrations, then start the API.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
