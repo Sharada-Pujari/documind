@@ -1,7 +1,10 @@
 """End-to-end smoke test against a *running* backend (real PostgreSQL, real files).
 
 Registers a throw-away user, uploads the sample documents, waits for background processing,
-prints how each was chunked, then checks duplicate detection, per-user isolation and deletion.
+prints how each was chunked, verifies the vectors in the real Qdrant (counts, semantic search,
+owner isolation), then checks duplicate detection, per-user isolation and deletion.
+
+It needs the same .env as the backend (it talks to Qdrant and loads the embedding model itself).
 
 Run (backend must be up):  python -m scripts.smoke_test [http://127.0.0.1:8000]
 """
@@ -14,6 +17,9 @@ import uuid
 from pathlib import Path
 
 import httpx
+
+from app.services.embedding_service import get_embedder
+from app.services.vector_store_service import get_vector_store
 
 SAMPLES = Path(__file__).resolve().parents[2] / "sample_docs"
 NAMES = ["hr_leave_policy_2023.pdf", "hr_leave_policy_2024.pdf", "hr_leave_policy_2024.docx", "hr_leave_policy_2023.txt"]
@@ -49,7 +55,7 @@ def main(base: str) -> int:
 
     print("Waiting for background processing...")
     docs = []
-    for _ in range(60):
+    for _ in range(360):  # up to ~3 min: the first run also loads the embedding model
         docs = client.get("/documents", headers=me).json()["items"]
         if all(d["status"] in ("ready", "failed") for d in docs):
             break
@@ -68,6 +74,27 @@ def main(base: str) -> int:
     check("running header/footer removed", "Acme Corp - HR Leave Policy" not in text and "Page 1 of" not in text)
     check("PDF has native page numbers", {c["page_start"] for c in chunks} >= {1})
 
+    # ---- Phase 3: vectors in the real Qdrant, searched with the real embedding model
+    print("Verifying vectors in Qdrant...")
+    store, embedder = get_vector_store(), get_embedder()
+    my_id = uuid.UUID(client.get("/auth/me", headers=me).json()["id"])
+    other_id = uuid.UUID(client.get("/auth/me", headers=other).json()["id"])
+    expected = sum(d["chunk_count"] for d in docs)
+    check(f"Qdrant holds one vector per chunk ({expected})", store.count(my_id) == expected)
+
+    pdf_uuid = uuid.UUID(pdf_id)
+    query = embedder.embed_query("How many vacation days do employees get each year?")
+    hits = store.search(query, my_id, limit=2, document_ids=[pdf_uuid])
+    for h in hits:
+        print(f"    hit score={h.score:.3f} pages {h.payload['page_start']}-{h.payload['page_end']} has '24 days': {'24 days' in h.payload['text']}")
+    # Dense retrieval is a *candidate generator*: the two annual-leave chunks score within ~0.01 of each
+    # other, so we assert the answer is among the top candidates, not that it is rank 1. Choosing the
+    # best one is the job of BM25 fusion and the cross-encoder reranker (Phases 4-5).
+    check("answer chunk (24 days) is in the top-2 semantic candidates", any("24 days" in h.payload["text"] for h in hits))
+    check("hit carries citation metadata", hits[0].payload["document_name"] == "hr_leave_policy_2024.pdf")
+    check("other user's search finds nothing of mine", store.search(query, other_id, limit=5) == [])
+    check("selecting no documents returns nothing", store.search(query, my_id, limit=5, document_ids=[]) == [])
+
     dup = client.post("/documents/upload", headers=me, files=[("files", ("copy.pdf", (SAMPLES / NAMES[1]).read_bytes()))])
     check("duplicate content detected", dup.json()["results"][0]["outcome"] == "duplicate")
 
@@ -77,10 +104,14 @@ def main(base: str) -> int:
     check("anonymous request gets 401", client.get("/documents").status_code == 401)
 
     check("owner can delete (204)", client.delete(f"/documents/{pdf_id}", headers=me).status_code == 204)
+    check("deleting removed that document's vectors", store.count(my_id, pdf_uuid) == 0)
+    pdf_chunks = next(d["chunk_count"] for d in docs if d["id"] == pdf_id)
+    check("other documents' vectors are untouched", store.count(my_id) == expected - pdf_chunks)
     check("deleted document is gone (404)", client.get(f"/documents/{pdf_id}", headers=me).status_code == 404)
 
-    for doc_id in ids.values():  # tidy up the throw-away user's data
+    for doc_id in ids.values():  # tidy up the throw-away user's data (also removes their vectors)
         client.delete(f"/documents/{doc_id}", headers=me)
+    check("cleanup left no vectors behind", store.count(my_id) == 0)
 
     print("\nSMOKE TEST", "FAILED" if failures else "PASSED")
     return 1 if failures else 0
