@@ -13,7 +13,7 @@ from app.services.ingestion_service import process_document
 from app.services.vector_store_service import VectorStoreError
 from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, upload_text
 
-MODES = ["semantic", "keyword"]
+MODES = ["semantic", "keyword", "hybrid"]
 
 
 def search(client, headers, query, **extra):

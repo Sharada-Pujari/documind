@@ -14,6 +14,7 @@ from app.database.postgres import get_db
 from app.models.user import User
 from app.services.bm25_service import KeywordSearcher, get_keyword_searcher
 from app.services.embedding_service import Embedder, get_embedder
+from app.services.reranker_service import Reranker, get_reranker
 from app.services.user_service import get_user
 from app.services.vector_store_service import VectorStore, get_vector_store
 
@@ -25,6 +26,11 @@ def provide_embedder(settings: Settings = Depends(get_settings)) -> Embedder:
 def provide_vector_store(settings: Settings = Depends(get_settings)) -> VectorStore:
     """Overridable in tests with an in-memory Qdrant."""
     return get_vector_store(settings)
+
+
+def provide_reranker(settings: Settings = Depends(get_settings)) -> Reranker:
+    """Overridable in tests with a deterministic fake reranker."""
+    return get_reranker(settings)
 
 
 def provide_keyword_searcher(settings: Settings = Depends(get_settings)) -> KeywordSearcher:
