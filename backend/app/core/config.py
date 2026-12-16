@@ -35,8 +35,6 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(60, gt=0)
     jwt_algorithm: str = "HS256"
     allow_registration: bool = True
-    jwt_algorithm: str = "HS256"
-    allow_registration: bool = True
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
     # --- Database ----------------------------------------------------------
@@ -54,9 +52,6 @@ class Settings(BaseSettings):
     max_files_per_upload: int = Field(20, gt=0)
     # DOCX/TXT have no reliable page concept, so text is grouped into "estimated pages".
     pseudo_page_chars: int = Field(3000, gt=0)
-    max_files_per_upload: int = Field(20, gt=0)
-    # DOCX/TXT have no reliable page concept, so text is grouped into "estimated pages".
-    pseudo_page_chars: int = Field(3000, gt=0)
 
     # --- Chunking ----------------------------------------------------------
     chunk_size: int = Field(800, gt=0)
@@ -65,6 +60,11 @@ class Settings(BaseSettings):
     # --- Models ------------------------------------------------------------
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimension: int = Field(384, gt=0)
+    embedding_batch_size: int = Field(32, gt=0)
+    # BGE models are trained to see this prefix on *queries* (never on documents). For
+    # bge-*-v1.5 it is optional and has a small effect; set empty for models that need none.
+    embedding_query_instruction: str = "Represent this sentence for searching relevant passages: "
+    qdrant_upsert_batch: int = Field(128, gt=0)
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
     # --- Retrieval ---------------------------------------------------------

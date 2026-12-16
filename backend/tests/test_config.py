@@ -69,3 +69,28 @@ def test_secrets_are_masked_in_repr():
 
 def test_max_upload_bytes():
     assert make(max_upload_mb=2).max_upload_bytes == 2 * 1024 * 1024
+
+
+def test_settings_fields_are_declared_once():
+    # Pydantic silently accepts a field declared twice; guard against copy/paste slips.
+    import ast
+    import inspect
+
+    import app.core.config as cfg
+
+    tree = ast.parse(inspect.getsource(cfg))
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Settings")
+    names = [n.target.id for n in cls.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)]
+    assert len(names) == len(set(names)), sorted({n for n in names if names.count(n) > 1})
+
+
+@pytest.mark.parametrize("configured", [
+    "Represent this sentence for searching relevant passages:",
+    "Represent this sentence for searching relevant passages: ",
+])
+def test_query_instruction_is_joined_with_exactly_one_space(configured):
+    from app.services.embedding_service import SentenceTransformerEmbedder
+
+    emb = SentenceTransformerEmbedder("any-model", 384, query_instruction=configured)
+    assert emb._query_instruction == "Represent this sentence for searching relevant passages: "
+    assert SentenceTransformerEmbedder("any-model", 384, query_instruction="  ")._query_instruction == ""
