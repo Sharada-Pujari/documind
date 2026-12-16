@@ -39,9 +39,14 @@ class RetrievedChunk:
     section: str | None
     page_basis: str | None
     text: str
-    score: float
-    rank: int  # 1 = best, within this retriever's own list
-    retriever: str  # "semantic" | "keyword" (later also "hybrid" / "reranked")
+    score: float  # meaning depends on `retriever` (cosine, BM25, RRF or cross-encoder logit)
+    rank: int  # 1 = best, within the list this chunk was returned in
+    retriever: str  # "semantic" | "keyword" | "hybrid"
+    # Provenance, filled in by hybrid retrieval ("why is this chunk here?"):
+    dense_rank: int | None = None  # position in the semantic candidate list, if present there
+    keyword_rank: int | None = None  # position in the BM25 candidate list, if present there
+    fused_score: float | None = None  # Reciprocal Rank Fusion score
+    rerank_score: float | None = None  # cross-encoder relevance (higher = more relevant)
 
 
 class Retriever(Protocol):
@@ -75,6 +80,7 @@ def _from_hit(hit: SearchHit, rank: int, retriever: str) -> RetrievedChunk:
         score=hit.score,
         rank=rank,
         retriever=retriever,
+        dense_rank=rank,
     )
 
 
@@ -140,6 +146,7 @@ class KeywordRetriever:
                 score=h.score,
                 rank=rank,
                 retriever=self.name,
+                keyword_rank=rank,
             )
             for rank, h in enumerate(hits, start=1)
         ]
