@@ -38,10 +38,12 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
 
     # --- Database ----------------------------------------------------------
-    database_url: str = "postgresql+psycopg://documind:documind_dev_password@localhost:5442/documind"
+    database_url: str = "postgresql+psycopg://documind:documind_dev_password@127.0.0.1:5442/documind"
 
     # --- Qdrant ------------------------------------------------------------
-    qdrant_url: str = "http://localhost:6333"
+    # 127.0.0.1, not "localhost": on Windows "localhost" tries IPv6 (::1) first and every request
+    # then stalls ~2 s before falling back to IPv4.
+    qdrant_url: str = "http://127.0.0.1:6333"
     qdrant_api_key: SecretStr | None = None
     qdrant_collection: str = "documind_chunks"
 
@@ -73,6 +75,12 @@ class Settings(BaseSettings):
     bm25_candidates: int = Field(20, gt=0)
     rerank_candidates: int = Field(20, gt=0)
     rrf_k: int = Field(60, gt=0)
+    # BM25 (keyword) scoring. k1 controls term-frequency saturation, b the length normalisation.
+    bm25_k1: float = Field(1.5, gt=0)
+    bm25_b: float = Field(0.75, ge=0.0, le=1.0)
+    bm25_cache_owners: int = Field(32, gt=0)  # per-user BM25 indexes kept in memory (LRU)
+    max_search_top_k: int = Field(50, gt=0)  # hard cap on `top_k` a client may request
+    max_query_chars: int = Field(1000, gt=0)
 
     # --- LLM ---------------------------------------------------------------
     llm_provider: Literal["gemini", "openai"] = "gemini"
