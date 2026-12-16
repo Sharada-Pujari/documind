@@ -11,11 +11,12 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 | 1. Foundation: config, FastAPI skeleton, Postgres/Qdrant clients, health checks, frontend scaffold, Docker | done |
 | 2. Auth, upload, validation, extraction, cleaning, chunking, background ingestion | done |
 | 3. Embeddings + Qdrant storage, deletion and re-indexing | done |
-| 4. Semantic search, BM25 keyword search, `POST /api/search` | **done** |
-| 5. Hybrid fusion (RRF) and cross-encoder reranking | next |
-| 6-10. LLM answers, citations, UI, evaluation, hardening | planned |
+| 4. Semantic search, BM25 keyword search, `POST /api/search` | done |
+| 5. Hybrid fusion (RRF) and cross-encoder reranking | **done** |
+| 6. Grounded LLM answers with an "insufficient evidence" gate | next |
+| 7-10. Citations and history, UI, evaluation, hardening | planned |
 
-What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents two ways** (by meaning and by exact words) with page citations and per-stage timings. There is no chat or generated answer yet; that is Phase 6.
+What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. There is no chat or generated answer yet; that is Phase 6.
 
 ## Quick start (local development)
 
@@ -99,7 +100,7 @@ Look at the vectors yourself: open the Qdrant dashboard at http://localhost:6333
 { "query": "How many vacation days do staff get?", "mode": "semantic", "top_k": 5, "document_ids": ["<uuid>", "..."] }
 ```
 
-`mode` is `semantic` or `keyword` (Phase 5 adds `hybrid`). `document_ids` is optional: omit it to search all your documents, send `[]` to search none. The response lists chunks with `rank`, `score`, `document_name`, `page_start`/`page_end`, `section`, `text`, plus `retrieval.timings` (e.g. `embed_ms`, `vector_search_ms`).
+`mode` is `semantic`, `keyword` or `hybrid` (see Phase 5 below; `hybrid` also takes `"rerank": false`). `document_ids` is optional: omit it to search all your documents, send `[]` to search none. The response lists chunks with `rank`, `score`, `document_name`, `page_start`/`page_end`, `section`, `text`, plus `retrieval.timings` (e.g. `embed_ms`, `vector_search_ms`).
 
 | | Semantic (`semantic`) | Keyword (`keyword`) |
 |---|---|---|
@@ -119,6 +120,44 @@ Look at the vectors yourself: open the Qdrant dashboard at http://localhost:6333
 
 **What you will observe (and why Phase 5 exists)**: on the sample data the question "How many vacation days do employees get?" has no word in common with the policies, so keyword search can only match "days" and "employees", while semantic search finds the leave chunks. The reverse holds for `26 weeks maternity`. Across the four near-identical sample files (2023/2024, PDF/DOCX), semantic search returns three copies of the same "carry-forward" chunk and ranks the chunk stating "24 days" 5th and 7th of 12. Neither retriever is enough alone; Phase 5 fuses both rankings with Reciprocal Rank Fusion and reorders with a cross-encoder, and Phase 9 measures the gain.
 
+## How hybrid retrieval and reranking work (Phase 5)
+
+```
+question --> semantic search  (top DENSE_CANDIDATES=20)  --+
+        \--> BM25 keyword     (top BM25_CANDIDATES=20)   --+--> Reciprocal Rank Fusion --> top RERANK_CANDIDATES=20
+                                                                                              |
+                                                          cross-encoder reads (question, chunk) together
+                                                                                              |
+                                                                          top_k chunks, best first
+```
+
+Use it with `POST /api/search` and `{"mode": "hybrid"}`. Add `"rerank": false` to stop after fusion and see what the cross-encoder changes.
+
+**Why each stage exists**
+1. *Two retrievers* find different things (Phase 4). Running both raises the chance the right chunk is in the candidate set at all (recall).
+2. **Reciprocal Rank Fusion** (`services/fusion_service.py`) merges the two lists using only *ranks*: `rrf(chunk) = sum over lists of 1 / (60 + rank)`. Cosine similarity (about 0.3 to 0.9) and BM25 (unbounded) are on incomparable scales; adding raw scores would let one dominate. Ranks are comparable. A chunk that is good in *both* lists beats one that is first in only one (worked examples in `tests/test_fusion.py`). `k = 60` flattens the curve; a very small `k` would trust only the top ranks.
+3. **Cross-encoder reranker** (`services/reranker_service.py`, `cross-encoder/ms-marco-MiniLM-L-6-v2`). The first stage compares the question and a chunk only indirectly, through separately computed embeddings. A cross-encoder reads both in one pass, so every question word can attend to every chunk word: more accurate, but about 35 ms per chunk on CPU, so it only reorders the ~20 fused candidates, never the library.
+
+**What each result tells you** (`hybrid` mode): `dense_rank` and `keyword_rank` (where each retriever ranked it, `null` if it did not find it), `fused_score` (RRF), `rerank_score` (cross-encoder logit, higher is more relevant, can be negative, comparable only within one query). The response also reports `retrieval.candidates` (counts after every stage, `in_both_lists` shows how much the retrievers agree) and `retrieval.timings` for every stage.
+
+**Failure and security behaviour**
+- If the reranker cannot run, the request still succeeds with the fused order, and the response says `reranked: false` (and `rerank_failed: true`), so an unreranked list is never mistaken for a reranked one.
+- Both retrievers are owner-scoped before anything is fused, so the reranker only ever sees the caller's own chunks (tested by inspecting exactly what the reranker was handed). It is a scoring model, not a language model, so text inside a document cannot instruct it.
+- The two models are loaded in the background at server start (`WARMUP_MODELS`), so the first request no longer pays about 30 s of model loading.
+
+**Measured honestly on the sample data** (`scripts.smoke_test`, question "How many vacation days do employees get?", four near-duplicate policy files, rank of the chunk that states "24 days"; lower is better):
+
+| Retrieval | Rank of the answer chunk |
+|---|---|
+| semantic only | 5 |
+| keyword only | 2 |
+| hybrid, RRF only | **2** |
+| hybrid + cross-encoder | 5 |
+
+(Identical duplicate chunks tie and are ordered by their random document ids, so a rank can shift by a place or two between runs; the pattern below was the same in every run.) Fusion helped; **the cross-encoder made it worse here**. It prefers the "carry-forward" chunk, which literally repeats "annual leave days", over the chunk that states the entitlement under a "Purpose and Scope" heading with no mention of "vacation". Reasons it can happen: the MS MARCO model was trained on web-search passages, not HR policy, it rewards word overlap, and our chunk about the answer is dominated by unrelated text (a chunking issue). On a vague paraphrase with no shared words it is nearly indifferent (scores about -4.7 for both candidate chunks). One anecdote is not a result, and the opposite can happen on other questions. Phase 9 measures retrieval with and without reranking, and at different chunk sizes, on a labelled question set, and the defaults will follow the numbers. Two more things the sample shows: exact-duplicate chunks from the PDF and DOCX copies of one policy occupy neighbouring slots (a de-duplication step is a candidate improvement), and the cross-encoder's logits span roughly -11 to +2, so Phase 6's "insufficient evidence" threshold must be calibrated on real scores, not guessed.
+
+**Latency** on this CPU-only machine (12 to 20 chunks): embed about 50 ms, Qdrant about 10 ms, BM25 about 3 ms, fusion under 1 ms, rerank about 0.5 to 0.9 s (linear in the number of candidates). Lowering `RERANK_CANDIDATES` trades recall for speed.
+
 ## API (Phase 2)
 
 | Method | Path | Purpose |
@@ -131,7 +170,7 @@ Look at the vectors yourself: open the Qdrant dashboard at http://localhost:6333
 | GET | `/api/documents/{id}` | Document details |
 | GET | `/api/documents/{id}/status` | Processing status and error message |
 | GET | `/api/documents/{id}/chunks` | Inspect the stored chunks |
-| POST | `/api/search` | Retrieve chunks: `semantic` or `keyword`, optional `top_k` and `document_ids` |
+| POST | `/api/search` | Retrieve chunks: `semantic`, `keyword` or `hybrid` (RRF + rerank), optional `top_k`, `document_ids`, `rerank` |
 | DELETE | `/api/documents/{id}` | Delete the document, its vectors, its chunks and its file |
 
 Another user's document returns `404`, never `403`, so IDs cannot be probed.
@@ -157,6 +196,9 @@ A previous `uvicorn --reload` can leave an orphaned worker that keeps serving po
 
 **Frontend shows "Cannot reach the backend API" / `ECONNREFUSED` in the Vite log**
 The backend is not running on port 8000. Start it (step 3 above).
+
+**`docker: error during connect ... dockerDesktopLinuxEngine` / the backend cannot reach Postgres or Qdrant**
+Docker Desktop is not running (for example after a reboot). Start it, wait until `docker info` succeeds, then `docker compose up -d postgres qdrant`. Data lives in named volumes and is kept.
 
 **Every semantic search takes ~4 seconds (Windows)**
 Use `127.0.0.1`, not `localhost`, in `QDRANT_URL` and `DATABASE_URL`. On Windows `localhost` is tried over IPv6 (`::1`) first, and each new connection waits about 2 seconds before falling back to IPv4. Measured here: 2070 ms per Qdrant request via `localhost`, 9 ms via `127.0.0.1`. The defaults and `.env.example` already use `127.0.0.1`; an older `.env` copied from Phase 1 may still say `localhost`. `retrieval.timings` in the search response shows where time goes.
