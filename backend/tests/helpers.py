@@ -68,3 +68,26 @@ LEAVE_POLICY_TEXT = (
     "Eligible employees receive 26 weeks of paid maternity leave. Notice must be given at least "
     "eight weeks before the expected start date."
 )
+
+
+def upload_text(client, headers, name: str, text: str) -> str:
+    """Upload a TXT document through the real API and return its id (processing runs inline in tests)."""
+    res = client.post(
+        "/api/documents/upload", headers=headers, files=[("files", (name, io.BytesIO(text.encode()), "text/plain"))]
+    )
+    assert res.status_code == 202, res.text
+    result = res.json()["results"][0]
+    assert result["outcome"] == "accepted", result
+    status = client.get(f"/api/documents/{result['document']['id']}/status", headers=headers).json()["status"]
+    assert status == "ready", status
+    return result["document"]["id"]
+
+
+EXPENSE_POLICY_TEXT = (
+    "1. Travel Expenses\n\n"
+    "Employees may claim train and flight tickets. Hotel stays are reimbursed up to 150 euros per night "
+    "when booked through the company portal.\n\n"
+    "2. Equipment\n\n"
+    "A laptop replacement is allowed every four years. Quote reference EXP-4417 on the purchase request "
+    "so finance can match the invoice."
+)

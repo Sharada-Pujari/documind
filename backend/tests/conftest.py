@@ -8,10 +8,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  (register models on Base.metadata)
-from app.api.deps import get_settings, provide_embedder, provide_vector_store
+from app.api.deps import get_settings, provide_embedder, provide_keyword_searcher, provide_vector_store
 from app.core.config import Settings
 from app.database.postgres import Base, get_db, get_session_factory
 from app.main import create_app
+from app.services.bm25_service import KeywordSearcher
 from app.services.vector_store_service import VectorStore
 from tests.fakes import FAKE_DIM, FakeEmbedder
 
@@ -54,7 +55,12 @@ def vector_store() -> VectorStore:
 
 
 @pytest.fixture
-def client(settings, session_factory, embedder, vector_store) -> TestClient:
+def keyword_searcher() -> KeywordSearcher:
+    return KeywordSearcher(k1=1.5, b=0.75, max_owners=4)
+
+
+@pytest.fixture
+def client(settings, session_factory, embedder, vector_store, keyword_searcher) -> TestClient:
     app = create_app()
 
     def override_db():
@@ -66,6 +72,7 @@ def client(settings, session_factory, embedder, vector_store) -> TestClient:
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     app.dependency_overrides[provide_embedder] = lambda: embedder
     app.dependency_overrides[provide_vector_store] = lambda: vector_store
+    app.dependency_overrides[provide_keyword_searcher] = lambda: keyword_searcher
     return TestClient(app)
 
 

@@ -174,6 +174,23 @@ def get_owned_document(db: Session, owner_id: uuid.UUID, document_id: uuid.UUID)
     return document
 
 
+def ensure_owned(db: Session, owner_id: uuid.UUID, document_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+    """Return the de-duplicated ids, or raise ``DocumentNotFound`` if ANY is not the user's.
+
+    A search filter naming someone else's (or a non-existent) document is rejected the same
+    way as a direct fetch, so the filter cannot be used to probe which IDs exist.
+    """
+    unique = list(dict.fromkeys(document_ids))
+    if not unique:
+        return unique
+    found = db.scalar(
+        select(func.count()).select_from(Document).where(Document.owner_id == owner_id, Document.id.in_(unique))
+    )
+    if found != len(unique):
+        raise DocumentNotFound
+    return unique
+
+
 def list_chunks(
     db: Session, owner_id: uuid.UUID, document_id: uuid.UUID, limit: int, offset: int
 ) -> tuple[list[Chunk], int]:
