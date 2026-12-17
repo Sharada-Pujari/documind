@@ -124,8 +124,19 @@ def append_turn(
     return user_message, assistant_message
 
 
-def to_message_out(message: Message) -> MessageOut:
+def to_message_out(message: Message, readable: set[str] | None = None) -> MessageOut:
+    """``readable`` is the set of document ids the viewer may read *now*. A saved answer was authorised when it was
+    written, but permissions can be withdrawn later: the excerpts of documents no longer readable are hidden
+    (the document name and pages stay, so the history still reads sensibly). ``None`` skips the check."""
     payload: dict[str, Any] = message.payload or {}
+    sources = payload.get("sources") or []
+    if readable is not None:
+        sources = [
+            s
+            if s.get("document_id") in readable or s.get("document_deleted")
+            else {**s, "excerpt": "", "access_revoked": True}
+            for s in sources
+        ]
     return MessageOut(
         id=message.id,
         position=message.position,
@@ -134,7 +145,7 @@ def to_message_out(message: Message) -> MessageOut:
         created_at=message.created_at,
         sufficient_evidence=payload.get("sufficient_evidence"),
         insufficient_reason=payload.get("insufficient_reason"),
-        sources=payload.get("sources") or [],
+        sources=sources,
         retrieval=payload.get("retrieval"),
         generation=payload.get("generation"),
     )

@@ -15,6 +15,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.workspace import WORKSPACE_ID
 from app.evaluation.dataset import DatasetError, load_dataset
 from app.evaluation.runner import EvaluationError, run_evaluation
 from app.models.evaluation import EvaluationRun
@@ -100,7 +101,9 @@ def execute_run(session_factory: Callable[[], Session], ctx: rag_service.RagCont
         db.commit()
         try:
             result = run_evaluation(
-                db, ctx, run.owner_id, load_dataset(run.dataset),
+                # Retrieval runs over the whole company library (admin-only feature), so it uses the workspace
+                # key; ``run.owner_id`` is the admin who started the run.
+                db, ctx, WORKSPACE_ID, load_dataset(run.dataset),
                 top_k=run.config["top_k"],
                 include_generation=run.config["include_generation"],
                 on_progress=lambda done, total: _progress(db, run, done, total),

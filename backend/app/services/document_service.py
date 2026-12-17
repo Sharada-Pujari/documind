@@ -1,7 +1,9 @@
 """Document lifecycle: validate and store uploads, list, fetch and delete.
 
-All lookups are scoped by ``owner_id``. A document owned by someone else is reported as
-*not found* (never "forbidden") so the API does not reveal which IDs exist.
+These functions manage the company library and are called only from admin endpoints. ``owner_id`` is the
+workspace key (``app.core.workspace.WORKSPACE_ID``) and every lookup is scoped by it. What an *employee* may
+read is decided in ``access_service``; a document they may not read is reported as *not found*, never
+"forbidden", so the API does not reveal which IDs exist.
 """
 
 from __future__ import annotations
@@ -21,8 +23,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.core.workspace import WORKSPACE_ID
 from app.models.conversation import Message
-from app.models.document import Chunk, Document, DocumentStatus
+from app.models.document import Chunk, Document, DocumentPermission, DocumentStatus, Visibility
 from app.models.user import User
 from app.services.vector_store_service import VectorStore
 
@@ -109,7 +112,13 @@ def _find_by_hash(db: Session, owner_id: uuid.UUID, content_hash: str) -> Docume
     )
 
 
-def register_upload(db: Session, owner: User, upload: UploadFile, settings: Settings) -> UploadOutcome:
+def register_upload(
+    db: Session,
+    uploader: User,
+    upload: UploadFile,
+    settings: Settings,
+    visibility: Visibility = Visibility.RESTRICTED,
+) -> UploadOutcome:
     """Validate, deduplicate and store one upload. Processing happens later in the background."""
     filename = sanitize_filename(upload.filename)
     ext = Path(filename).suffix.lower().lstrip(".")
@@ -120,13 +129,13 @@ def register_upload(db: Session, owner: User, upload: UploadFile, settings: Sett
     tmp_path, content_hash, size = _stream_to_temp(upload, settings)
     try:
         _validate_content(tmp_path, ext)
-        existing = _find_by_hash(db, owner.id, content_hash)
+        existing = _find_by_hash(db, WORKSPACE_ID, content_hash)
         if existing is not None:
             tmp_path.unlink(missing_ok=True)
             return UploadOutcome(existing, duplicate=True)
 
         document_id = uuid.uuid4()
-        relative_path = f"{owner.id}/{document_id}.{ext}"
+        relative_path = f"{WORKSPACE_ID}/{document_id}.{ext}"
         final_path = settings.upload_dir.resolve() / relative_path
         final_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(tmp_path), final_path)
@@ -136,7 +145,9 @@ def register_upload(db: Session, owner: User, upload: UploadFile, settings: Sett
 
     document = Document(
         id=document_id,
-        owner_id=owner.id,
+        owner_id=WORKSPACE_ID,
+        uploaded_by=uploader.id,
+        visibility=visibility.value,
         filename=filename,
         file_type=ext,
         content_hash=content_hash,
@@ -151,7 +162,7 @@ def register_upload(db: Session, owner: User, upload: UploadFile, settings: Sett
         # Two identical uploads raced past the check above; the unique constraint caught it.
         db.rollback()
         final_path.unlink(missing_ok=True)
-        existing = _find_by_hash(db, owner.id, content_hash)
+        existing = _find_by_hash(db, WORKSPACE_ID, content_hash)
         if existing is None:
             raise
         return UploadOutcome(existing, duplicate=True)
@@ -159,11 +170,27 @@ def register_upload(db: Session, owner: User, upload: UploadFile, settings: Sett
     return UploadOutcome(document, duplicate=False)
 
 
-def list_documents(db: Session, owner_id: uuid.UUID, limit: int, offset: int) -> tuple[list[Document], int]:
-    where = Document.owner_id == owner_id
-    total = db.scalar(select(func.count()).select_from(Document).where(where)) or 0
+def _like_escape(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def list_documents(
+    db: Session,
+    owner_id: uuid.UUID,
+    limit: int,
+    offset: int,
+    *,
+    search: str | None = None,
+    status: str | None = None,
+) -> tuple[list[Document], int]:
+    where = [Document.owner_id == owner_id]
+    if search:
+        where.append(Document.filename.ilike(f"%{_like_escape(search)}%", escape="\\"))
+    if status:
+        where.append(Document.status == status)
+    total = db.scalar(select(func.count()).select_from(Document).where(*where)) or 0
     items = db.scalars(
-        select(Document).where(where).order_by(Document.created_at.desc()).limit(limit).offset(offset)
+        select(Document).where(*where).order_by(Document.created_at.desc()).limit(limit).offset(offset)
     ).all()
     return list(items), total
 
@@ -173,23 +200,6 @@ def get_owned_document(db: Session, owner_id: uuid.UUID, document_id: uuid.UUID)
     if document is None:
         raise DocumentNotFound
     return document
-
-
-def ensure_owned(db: Session, owner_id: uuid.UUID, document_ids: list[uuid.UUID]) -> list[uuid.UUID]:
-    """Return the de-duplicated ids, or raise ``DocumentNotFound`` if ANY is not the user's.
-
-    A search filter naming someone else's (or a non-existent) document is rejected the same
-    way as a direct fetch, so the filter cannot be used to probe which IDs exist.
-    """
-    unique = list(dict.fromkeys(document_ids))
-    if not unique:
-        return unique
-    found = db.scalar(
-        select(func.count()).select_from(Document).where(Document.owner_id == owner_id, Document.id.in_(unique))
-    )
-    if found != len(unique):
-        raise DocumentNotFound
-    return unique
 
 
 def list_chunks(
@@ -202,15 +212,15 @@ def list_chunks(
     return list(items), total
 
 
-def scrub_history(db: Session, owner_id: uuid.UUID, document_id: uuid.UUID) -> int:
-    """Remove a deleted document's excerpts from saved answers (called when the document is deleted).
+def scrub_history(db: Session, document_id: uuid.UUID) -> int:
+    """Remove a deleted document's excerpts from EVERY user's saved answers (called when it is deleted).
 
     Deleting a document is meant to remove its text. Saved answers keep the source's name, pages and
     ``cited`` flag so the history still reads sensibly, but the stored excerpt is blanked. The answer
     sentences the model wrote cannot be scrubbed. Returns how many messages changed."""
     target = str(document_id)
     changed = 0
-    rows = db.scalars(select(Message).where(Message.owner_id == owner_id, Message.role == "assistant")).all()
+    rows = db.scalars(select(Message).where(Message.role == "assistant")).all()
     for message in rows:
         payload = message.payload
         sources = (payload or {}).get("sources") or []
@@ -237,8 +247,9 @@ def delete_document(
     # user can retry. The reverse order could leave orphaned vectors that stay searchable
     # after the user believes the document is gone.
     vector_store.delete_document(owner_id, document.id)
-    scrub_history(db, owner_id, document.id)  # same transaction as the delete below
+    scrub_history(db, document.id)  # same transaction as the delete below
     db.execute(delete(Chunk).where(Chunk.document_id == document.id))
+    db.execute(delete(DocumentPermission).where(DocumentPermission.document_id == document.id))  # SQLite: no cascade
     db.delete(document)
     db.commit()
     file_path.unlink(missing_ok=True)

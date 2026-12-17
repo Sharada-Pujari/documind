@@ -33,7 +33,7 @@ def compare(
     documents no comparison is attempted and the model is not called.
     """
     with translate_errors():
-        result = compare_documents(db, ctx, user.id, body.document_ids, body.topic)
+        result = compare_documents(db, ctx, user, body.document_ids, body.topic)
     # Shape only, never the topic, the answer or any document text.
     logger.info(
         "compare user=%s documents=%d included=%d topic_chars=%d sufficient=%s reason=%s documents_cited=%d",

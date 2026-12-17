@@ -17,7 +17,8 @@ from app.core.config import Settings, get_settings
 from app.database.postgres import get_db
 from app.models.user import User
 from app.schemas.search import RetrievalInfo, SearchRequest, SearchResponse, SearchResultOut
-from app.services import document_service
+from app.core.workspace import WORKSPACE_ID
+from app.services import access_service
 from app.services.bm25_service import KeywordSearcher
 from app.services.embedding_service import Embedder
 from app.services.hybrid_service import HybridRetriever
@@ -62,12 +63,11 @@ def search(
             status.HTTP_422_UNPROCESSABLE_CONTENT, f"top_k must be at most {settings.max_search_top_k}."
         )
 
-    document_ids = None
-    if body.document_ids is not None:
-        try:
-            document_ids = document_service.ensure_owned(db, user.id, body.document_ids)
-        except document_service.DocumentNotFound:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.") from None
+    # Permissions are applied BEFORE retrieval: the search only ever sees documents this user may read.
+    try:
+        document_ids = access_service.resolve_scope(db, user, body.document_ids)
+    except access_service.DocumentNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.") from None
 
     semantic = SemanticRetriever(embedder, vector_store)
     keyword = KeywordRetriever(keyword_searcher)
@@ -88,7 +88,7 @@ def search(
                 rerank_candidates=settings.rerank_candidates,
                 rrf_k=settings.rrf_k,
             )
-            outcome = hybrid.retrieve_detailed(db, user.id, body.query, top_k, document_ids, rerank=body.rerank)
+            outcome = hybrid.retrieve_detailed(db, WORKSPACE_ID, body.query, top_k, document_ids, rerank=body.rerank)
             chunks: list[RetrievedChunk] = outcome.chunks
             timings, stats = outcome.timings, outcome.stats
             reranked = bool(stats.get("reranked"))
@@ -96,7 +96,7 @@ def search(
                 score_type = "cross_encoder"
         else:
             retriever = semantic if body.mode == "semantic" else keyword
-            chunks = retriever.retrieve(db, user.id, body.query, top_k, document_ids, timings)
+            chunks = retriever.retrieve(db, WORKSPACE_ID, body.query, top_k, document_ids, timings)
     except VectorStoreError:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The vector store is unavailable.") from None
     took_ms = (time.perf_counter() - started) * 1000
@@ -104,7 +104,7 @@ def search(
     # Log shape, never content: no query text, no chunk text.
     logger.info(
         "search mode=%s user=%s query_chars=%d documents=%s top_k=%d returned=%d reranked=%s took_ms=%.1f",
-        body.mode, user.id, len(body.query), "all" if document_ids is None else len(document_ids),
+        body.mode, user.id, len(body.query), len(document_ids),
         top_k, len(chunks), reranked, took_ms,
     )
     return SearchResponse(
@@ -117,7 +117,7 @@ def search(
             took_ms=round(took_ms, 2),
             timings=timings,
             score_type=score_type,
-            searched_documents=None if document_ids is None else len(document_ids),
+            searched_documents=len(document_ids),
             reranked=reranked,
             candidates=stats,
         ),

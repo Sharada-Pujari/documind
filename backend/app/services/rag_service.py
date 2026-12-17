@@ -28,7 +28,8 @@ from app.schemas.chat import (
     ChatRetrievalInfo,
     GenerationInfo,
 )
-from app.services import document_service
+from app.models.user import User
+from app.services import access_service
 from app.services.answer_service import (
     INSUFFICIENT_TOKEN,
     GeneratedAnswer,
@@ -98,15 +99,14 @@ def validate_question(question: str, top_k: int | None, settings: Settings) -> i
     return effective
 
 
-def resolve_documents(
-    db: Session, owner_id: uuid.UUID, document_ids: list[uuid.UUID] | None
-) -> list[uuid.UUID] | None:
-    """``None`` = all of the user's documents; otherwise the ids, all of which must be theirs."""
-    if document_ids is None:
-        return None
+def resolve_documents(db: Session, user: User, document_ids: list[uuid.UUID] | None) -> list[uuid.UUID]:
+    """The documents this question may search: always an explicit list of documents ``user`` may read.
+
+    Permissions are applied here, BEFORE retrieval. ``None`` (no filter chosen) becomes "every readable
+    document"; naming a document the user may not read is a 404, the same as an unknown id."""
     try:
-        return document_service.ensure_owned(db, owner_id, document_ids)
-    except document_service.DocumentNotFound:
+        return access_service.resolve_scope(db, user, document_ids)
+    except access_service.DocumentNotFound:
         raise RagRequestError(404, "Document not found.") from None
 
 
@@ -199,6 +199,11 @@ def prepare(
     top_k: int,
     history: Sequence[HistoryTurn] = (),
 ) -> PreparedRag:
+    """Everything up to the model call.
+
+    ``owner_id`` is the WORKSPACE key (``WORKSPACE_ID``), not a user. Authorisation is ``document_ids``: callers
+    on behalf of a person must pass the list returned by ``resolve_documents``. ``None`` ("the whole library")
+    is reserved for the admin-only evaluation run."""
     started = time.perf_counter()
     s = ctx.settings
     standalone = condense_question(history, question, ctx.llm_factory, s)

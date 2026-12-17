@@ -61,7 +61,7 @@ class RetrievalInfo(BaseModel):
     timings: dict[str, float] = {}
     # Scores are only meaningful within one mode: cosine similarity (semantic) vs BM25 (keyword).
     score_type: Literal["cosine_similarity", "bm25", "rrf", "cross_encoder"]
-    searched_documents: int | None  # None = all of your documents
+    searched_documents: int | None  # None = every document you may read
     # Hybrid mode only: did the cross-encoder run, and how many candidates survived each stage.
     reranked: bool | None = None
     candidates: dict[str, int | bool] | None = None

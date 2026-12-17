@@ -15,9 +15,11 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.workspace import WORKSPACE_ID
 from app.models.document import Document
+from app.models.user import User
 from app.schemas.compare import CompareDocumentOut, CompareResponse
-from app.services import document_service
+from app.services import access_service
 from app.services.answer_service import (
     COMPARE_SYSTEM_PROMPT,
     INSUFFICIENT_MESSAGE,
@@ -49,12 +51,13 @@ def _interleave(groups: list[list[RetrievedChunk]]) -> list[RetrievedChunk]:
 
 
 def compare_documents(
-    db: Session, ctx: RagContext, owner_id: uuid.UUID, document_ids: list[uuid.UUID], topic: str
+    db: Session, ctx: RagContext, user: User, document_ids: list[uuid.UUID], topic: str
 ) -> CompareResponse:
     settings = ctx.settings
+    owner_id = WORKSPACE_ID  # the retrieval key; WHICH documents is decided by the user's permissions below
     try:
-        ids = document_service.ensure_owned(db, owner_id, document_ids)
-    except document_service.DocumentNotFound:
+        ids = access_service.resolve_scope(db, user, document_ids)
+    except access_service.DocumentNotFound:
         raise RagRequestError(404, "Document not found.") from None
     if len(ids) < 2:
         raise RagRequestError(422, "Choose at least two different documents to compare.")

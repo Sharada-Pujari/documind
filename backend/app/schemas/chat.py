@@ -10,7 +10,8 @@ class ChatRequest(BaseModel):
     document_ids: list[uuid.UUID] | None = Field(
         None,
         max_length=200,
-        description="Restrict the answer to these of your documents. Omit for all; an empty list means none.",
+        description="Restrict the answer to these documents (all must be readable by you). Omit to search every "
+        "document you may read; an empty list means none.",
     )
     top_k: int | None = Field(None, ge=1, description="Chunks given to the model (default RETRIEVAL_TOP_K).")
 
@@ -39,6 +40,8 @@ class AnswerSourceOut(BaseModel):
     keyword_rank: int | None = None
     # Set on saved history when the document was deleted afterwards: its excerpt is removed.
     document_deleted: bool = False
+    # Set on saved history when the user may no longer read the document: its excerpt is hidden.
+    access_revoked: bool = False
 
 
 class ChatRetrievalInfo(BaseModel):

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import require_admin
 from app.api.routes.chat import provide_rag_context
 from app.database.postgres import get_db, get_session_factory
 from app.evaluation.runner import EvaluationError
@@ -28,12 +28,12 @@ router = APIRouter(prefix="/evaluation", tags=["evaluation"])
 def start_run(
     body: EvaluationRunRequest,
     background: BackgroundTasks,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
     db: Session = Depends(get_db),
     ctx: rag_service.RagContext = Depends(provide_rag_context),
     session_factory: Callable[[], Session] = Depends(get_session_factory),
 ) -> EvaluationRunSummaryOut:
-    """Measure the pipeline on *your* documents with a labelled question set.
+    """Measure the pipeline on the company library (administrators only) with a labelled question set.
 
     Returns immediately (202); poll ``GET /runs/{id}``. Retrieval and evidence-gate metrics need no language
     model. ``include_generation`` adds faithfulness and answer relevancy, which need a real model.
@@ -53,13 +53,13 @@ def start_run(
 
 
 @router.get("/runs", response_model=EvaluationRunListOut)
-def list_runs(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> EvaluationRunListOut:
+def list_runs(user: User = Depends(require_admin), db: Session = Depends(get_db)) -> EvaluationRunListOut:
     runs = evaluation_service.list_runs(db, user.id)
     return EvaluationRunListOut(items=[EvaluationRunSummaryOut.model_validate(r) for r in runs])
 
 
 @router.get("/runs/{run_id}", response_model=EvaluationRunOut)
-def get_run(run_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> EvaluationRunOut:
+def get_run(run_id: uuid.UUID, user: User = Depends(require_admin), db: Session = Depends(get_db)) -> EvaluationRunOut:
     try:
         run = evaluation_service.get_owned(db, user.id, run_id)
     except evaluation_service.RunNotFound:

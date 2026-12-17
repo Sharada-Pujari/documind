@@ -10,8 +10,10 @@ Consequences (each one is a test):
 * **User isolation**: the user id is in the key, so a question can never be answered from another user's entry.
 * **Document changes invalidate**: uploading, deleting or re-indexing a document changes the (id, version, hash)
   list, so the key changes and the old entry is simply never looked up again.
-* **Deleting a document also purges** that user's entries from memory (``purge_owner``), so text from a deleted
-  document does not linger for the rest of the TTL.
+* **Permission changes invalidate**: the documents in scope are only those the user may read, so granting or
+  revoking access changes the key.
+* **Deleting a document also clears** the cache (``clear``), so text from a deleted document does not linger in
+  memory for the rest of the TTL.
 * **Settings changes invalidate**: switching model, threshold, prompt or retrieval parameters changes the key.
 * **Only successful model answers are cached.** Errors (model down, store down) raise before ``put``, and gate
   refusals (which cost no model call) are recomputed every time.
@@ -78,6 +80,13 @@ class AnswerCache:
             while len(self._entries) > self.max_entries:
                 self._entries.popitem(last=False)
 
+    def clear(self) -> int:
+        """Drop everything (a document was deleted: its text must leave memory for every user)."""
+        with self._lock:
+            count = len(self._entries)
+            self._entries.clear()
+            return count
+
     def purge_owner(self, owner_id: uuid.UUID) -> int:
         with self._lock:
             doomed = [k for k, (_, owner, _) in self._entries.items() if owner == owner_id]
@@ -93,13 +102,17 @@ def normalise_question(question: str) -> str:
     return re.sub(r"\s+", " ", question).strip().casefold()
 
 
-def scope_fingerprint(db: Session, owner_id: uuid.UUID, document_ids: Sequence[uuid.UUID] | None) -> list[list[str | int]]:
-    """The user's READY documents in scope, as ``[id, version, content_hash]`` sorted by id."""
+def scope_fingerprint(db: Session, document_ids: Sequence[uuid.UUID]) -> list[list[str | int]]:
+    """The READY documents the question may search, as ``[id, version, content_hash]`` sorted by id.
+
+    ``document_ids`` is the already-authorised list (``rag_service.resolve_documents``). Because the key includes
+    this list, a permission change (a document added to or removed from what the user may read) changes the key
+    and a stale answer written under the old permissions can never be served under the new ones."""
+    if not document_ids:
+        return []
     query = select(Document.id, Document.version, Document.content_hash).where(
-        Document.owner_id == owner_id, Document.status == DocumentStatus.READY.value
+        Document.status == DocumentStatus.READY.value, Document.id.in_(list(document_ids))
     )
-    if document_ids is not None:
-        query = query.where(Document.id.in_(list(document_ids)))
     rows = db.execute(query).all()
     return sorted([[str(i), v, h] for i, v, h in rows])
 

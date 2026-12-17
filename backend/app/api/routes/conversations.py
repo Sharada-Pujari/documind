@@ -14,6 +14,7 @@ from app.api.deps import get_current_user
 from app.api.errors import http_error, translate_errors
 from app.api.limits import limit_llm
 from app.api.routes.chat import provide_rag_context
+from app.core.workspace import WORKSPACE_ID
 from app.database.postgres import get_db, get_session_factory
 from app.models.conversation import Conversation
 from app.models.user import User
@@ -26,7 +27,7 @@ from app.schemas.conversation import (
     ConversationRename,
     ConversationReply,
 )
-from app.services import conversation_service, rag_service
+from app.services import access_service, audit_service, conversation_service, rag_service
 from app.services.answer_service import GeneratedAnswer
 from app.services.llm_service import LLMError, LLMResult
 
@@ -90,7 +91,10 @@ def get_conversation(
     conversation = _owned_or_404(db, user, conversation_id)
     messages = conversation_service.messages_of(db, user.id, conversation.id)
     base = _out(db, user, conversation)
-    return ConversationDetail(**base.model_dump(), messages=[conversation_service.to_message_out(m) for m in messages])
+    readable = access_service.readable_id_strings(db, user)  # hide excerpts of documents no longer readable
+    return ConversationDetail(
+        **base.model_dump(), messages=[conversation_service.to_message_out(m, readable) for m in messages]
+    )
 
 
 @router.patch("/{conversation_id}", response_model=ConversationOut)
@@ -118,10 +122,10 @@ def _prepare(
     db: Session, user: User, conversation: Conversation, body: ChatRequest, ctx: rag_service.RagContext
 ) -> rag_service.PreparedRag:
     top_k = rag_service.validate_question(body.question, body.top_k, ctx.settings)
-    document_ids = rag_service.resolve_documents(db, user.id, body.document_ids)
+    document_ids = rag_service.resolve_documents(db, user, body.document_ids)
     history = conversation_service.recent_history(db, user.id, conversation.id, ctx.settings.history_messages)
     return rag_service.prepare(
-        db, ctx, user.id, body.question, document_ids=document_ids, top_k=top_k, history=history
+        db, ctx, WORKSPACE_ID, body.question, document_ids=document_ids, top_k=top_k, history=history
     )
 
 
@@ -132,6 +136,9 @@ def _reply(
     response = rag_service.build_response(result, ctx.settings)
     user_message, assistant_message = conversation_service.append_turn(
         db, conversation, question, response, ctx.settings.max_conversation_title_chars
+    )
+    audit_service.record_question(
+        db, conversation.owner_id, [s.document_id for s in response.sources if s.cited], response.sufficient_evidence
     )
     return ConversationReply(
         **response.model_dump(),
