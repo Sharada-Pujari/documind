@@ -14,8 +14,9 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 | 4. Semantic search, BM25 keyword search, `POST /api/search` | done |
 | 5. Hybrid fusion (RRF) and cross-encoder reranking | done |
 | 6. Grounded LLM answers with an "insufficient evidence" gate, `POST /api/chat` | **done** (live model calls unverified: see below) |
-| 7. Conversation history, document comparison | next |
-| 8-10. UI, evaluation, hardening, Docker | planned |
+| 7. Conversations, follow-up rewriting, streaming, document comparison | **done** |
+| 8. React frontend | next |
+| 9-10. Evaluation, hardening, Docker | planned |
 
 What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. There is no conversation memory yet (Phase 7).
 
@@ -191,6 +192,23 @@ question --> hybrid retrieval (Phase 5) --> EVIDENCE GATE --> grounded prompt --
 - Verified live: the retrieval, the gate and the refusal path against the real models, the `503` without a key.
 - **Not verified: any real Gemini or OpenAI response.** No API key was available while building this phase, so how a real model follows the prompt (including how well it resists injection and whether its model name is current; defaults can age) is untested. Set a key and run `python -m scripts.smoke_test`: its answer section runs only when the server has a key. Faithfulness is measured in Phase 9.
 
+## Conversations, follow-ups, streaming and comparison (Phase 7)
+
+**Conversations** (`/api/conversations`): create, list, rename, delete, and `POST /{id}/messages`. A question and its answer are saved together (both or neither), in order (`position` 1, 2, 3 ...), with the sources and retrieval info of each answer, so reopening a conversation shows exactly what was shown then.
+
+**Follow-up questions.** "And what about sick leave?" means nothing to a search engine. Before retrieval, the last `HISTORY_MESSAGES` (default 6) messages, each cut to `HISTORY_MESSAGE_CHARS`, are shown to the model with one job: rewrite the follow-up as a **standalone question** ("How many days of paid sick leave do employees receive?"). Retrieval and the answer prompt use the rewritten question; the user's own words are what is saved and displayed, and the response reports the rewrite (`retrieval.standalone_question`) so it is never hidden. Design choices:
+- The *answering* prompt never contains the chat history, only the standalone question. History is another untrusted channel (it contains earlier document-derived answers), so keeping it out of the answer prompt keeps one attack surface instead of two. The rewriting prompt is hardened the same way (delimiters neutralised, only the first line of the output is used, length-capped, a refusal token is rejected).
+- A failed rewrite never fails the request: the raw question is used and the response says `rewrite_failed: true`. With no history there is no extra model call.
+- Cost: a follow-up costs two model calls (rewrite + answer).
+
+**Streaming** (`POST /api/conversations/{id}/messages/stream`, server-sent events): `meta` (the sources about to be used, and the rewritten question), `token` (text as the model writes it), `final` (the validated answer and all metadata), `error`. One honest limitation: citation validation needs the *finished* answer, so streamed text is shown **raw** and the `final` event **replaces** it with the validated version (an invented `[42]` appears while streaming and disappears at the end; an answer with no valid citation is replaced by the refusal). Problems that can be detected before the first token (bad input, foreign ids, a missing key) are ordinary HTTP errors; a failure after streaming began ends with an `error` event and saves nothing. Proxies must not buffer: the response sets `X-Accel-Buffering: no`.
+
+**Comparison** (`POST /api/compare` with `{"document_ids": [a, b, ...], "topic": "annual leave"}`): each document is searched **separately** (one long document cannot crowd the other out of a shared top-K) and evidence-gated **separately**. A document with nothing relevant is reported (`documents[].included = false`) instead of being guessed about; with fewer than two usable documents no comparison is attempted and the model is not called. Excerpts are interleaved by rank, so a tight context budget trims every document equally. `documents_cited` says how many distinct documents the answer actually cites (1 means a one-sided answer, visible rather than hidden).
+
+**Deleting a document removes its text from your history.** Saved answers keep the source's name, pages and `cited` flag, but the stored excerpt is blanked and marked `document_deleted`. The sentences the model wrote cannot be scrubbed (they may restate a fact from the deleted document).
+
+**Verified how**: 35 conversation tests (9 of them for the streaming endpoint), 17 comparison tests and 8 provider-stream tests (mocked server-sent events for Gemini and OpenAI), including isolation, injection through history, mid-stream failure, and log hygiene; two defences were mutation-checked (history neutralisation and history scrubbing). The live smoke test passes end to end against PostgreSQL, Qdrant and the real embedding/reranking models. The *model* in that live run is `scripts/dev_stub_llm.py`, an extractive stub that speaks the OpenAI wire format; it proves the plumbing (streaming, persistence, scrubbing), **not answer quality**. See "What is not verified" above: no real Gemini or OpenAI response has been seen.
+
 ## API (Phase 2)
 
 | Method | Path | Purpose |
@@ -205,6 +223,11 @@ question --> hybrid retrieval (Phase 5) --> EVIDENCE GATE --> grounded prompt --
 | GET | `/api/documents/{id}/chunks` | Inspect the stored chunks |
 | POST | `/api/search` | Retrieve chunks: `semantic`, `keyword` or `hybrid` (RRF + rerank), optional `top_k`, `document_ids`, `rerank` |
 | POST | `/api/chat` | Grounded, cited answer from your documents, or an "insufficient evidence" refusal (`question`, optional `document_ids`, `top_k`) |
+| POST/GET | `/api/conversations` | Create / list conversations |
+| GET/PATCH/DELETE | `/api/conversations/{id}` | Open (with all messages), rename, delete |
+| POST | `/api/conversations/{id}/messages` | Ask inside a conversation (follow-ups are rewritten); saves both turns |
+| POST | `/api/conversations/{id}/messages/stream` | Same, as server-sent events |
+| POST | `/api/compare` | Compare 2+ of your documents on a topic, each gated on its own |
 | DELETE | `/api/documents/{id}` | Delete the document, its vectors, its chunks and its file |
 
 Another user's document returns `404`, never `403`, so IDs cannot be probed.
