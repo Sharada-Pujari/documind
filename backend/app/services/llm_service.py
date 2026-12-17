@@ -16,7 +16,9 @@ Safety rules enforced here:
 
 from __future__ import annotations
 
+import json
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -54,6 +56,10 @@ class LLMClient(Protocol):
 
     def generate(self, system: str, user: str) -> LLMResult:
         """One non-streaming completion for a system prompt and a user message."""
+        ...
+
+    def stream(self, system: str, user: str) -> Iterator[str | LLMResult]:
+        """Yield text deltas as they arrive, then ONE final ``LLMResult`` (full text, tokens, finish reason)."""
         ...
 
 
@@ -109,6 +115,27 @@ class _HTTPClientBase:
             raise LLMError("The language model returned an unreadable response.") from None
 
 
+    def _stream_data(self, url: str, headers: dict[str, str], body: dict) -> Iterator[dict]:
+        """POST and yield the JSON payload of every server-sent ``data:`` line (``[DONE]`` ends it)."""
+        try:
+            with self._http.stream("POST", url, headers=headers, json=body) as response:
+                _raise_for_status(response)  # reads no body: provider error text is never copied
+                for line in response.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if not payload or payload == "[DONE]":
+                        continue
+                    try:
+                        yield json.loads(payload)
+                    except ValueError:
+                        raise LLMError("The language model returned an unreadable response.") from None
+        except httpx.TimeoutException:
+            raise LLMError("The language model took too long to respond.") from None
+        except httpx.HTTPError:
+            raise LLMError("The language model could not be reached.") from None
+
+
 class GeminiClient(_HTTPClientBase):
     """Google Gemini ``generateContent`` API."""
 
@@ -140,6 +167,34 @@ class GeminiClient(_HTTPClientBase):
         )
 
 
+    def stream(self, system: str, user: str) -> Iterator[str | LLMResult]:
+        url = f"{self._base_url}/v1beta/models/{self.model}:streamGenerateContent?alt=sse"
+        body = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": {"temperature": self._temperature, "maxOutputTokens": self._max_tokens},
+        }
+        headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
+        pieces: list[str] = []
+        usage: dict = {}
+        finish: str | None = None
+        for data in self._stream_data(url, headers, body):
+            usage = data.get("usageMetadata") or usage
+            for candidate in data.get("candidates") or []:
+                finish = candidate.get("finishReason") or finish
+                for part in (candidate.get("content") or {}).get("parts") or []:
+                    if part.get("text"):
+                        pieces.append(part["text"])
+                        yield part["text"]
+        if not pieces:
+            raise LLMError("The language model returned no answer.")
+        yield LLMResult(
+            text="".join(pieces).strip(), provider=self.provider, model=self.model,
+            input_tokens=usage.get("promptTokenCount"), output_tokens=usage.get("candidatesTokenCount"),
+            finish_reason=finish,
+        )
+
+
 class OpenAIClient(_HTTPClientBase):
     """OpenAI Chat Completions API (also works with OpenAI-compatible gateways via LLM_BASE_URL)."""
 
@@ -168,6 +223,37 @@ class OpenAIClient(_HTTPClientBase):
             input_tokens=usage.get("prompt_tokens"),
             output_tokens=usage.get("completion_tokens"),
             finish_reason=choice.get("finish_reason"),
+        )
+
+
+    def stream(self, system: str, user: str) -> Iterator[str | LLMResult]:
+        url = f"{self._base_url}/v1/chat/completions"
+        body = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "temperature": self._temperature,
+            "max_completion_tokens": self._max_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
+        pieces: list[str] = []
+        usage: dict = {}
+        finish: str | None = None
+        for data in self._stream_data(url, headers, body):
+            usage = data.get("usage") or usage
+            for choice in data.get("choices") or []:
+                finish = choice.get("finish_reason") or finish
+                delta = (choice.get("delta") or {}).get("content")
+                if delta:
+                    pieces.append(delta)
+                    yield delta
+        if not pieces:
+            raise LLMError("The language model returned no answer.")
+        yield LLMResult(
+            text="".join(pieces).strip(), provider=self.provider, model=self.model,
+            input_tokens=usage.get("prompt_tokens"), output_tokens=usage.get("completion_tokens"),
+            finish_reason=finish,
         )
 
 

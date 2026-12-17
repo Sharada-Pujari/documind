@@ -86,9 +86,32 @@ class FakeLLM:
         )
 
 
+    def stream(self, system: str, user: str):
+        """Deltas of the scripted reply (word by word), then the final result, like the real clients."""
+        result = self.generate(system, user)
+        words = result.text.split(" ")
+        for i, word in enumerate(words):
+            yield word if i == len(words) - 1 else word + " "
+        yield result
+
+
 class FailingLLM(FakeLLM):
     def generate(self, system: str, user: str):
         from app.services.llm_service import LLMError
 
         self.calls.append((system, user))
         raise LLMError("The language model took too long to respond.")
+
+    def stream(self, system: str, user: str):
+        return self.generate(system, user)
+
+
+class MidStreamFailingLLM(FakeLLM):
+    """Delivers a few words, then the connection 'drops'."""
+
+    def stream(self, system: str, user: str):
+        from app.services.llm_service import LLMError
+
+        self.calls.append((system, user))
+        yield "Partial "
+        raise LLMError("The language model could not be reached.")

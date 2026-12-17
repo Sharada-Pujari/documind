@@ -176,3 +176,76 @@ class TestFactory:
 
     def test_key_is_not_in_settings_repr(self):
         assert KEY not in repr(make_settings())
+
+
+def sse(*payloads, done=False) -> bytes:
+    lines = [f"data: {json.dumps(p)}\n\n" for p in payloads]
+    if done:
+        lines.append("data: [DONE]\n\n")
+    return "".join(lines).encode()
+
+
+def collect(stream):
+    items = list(stream)
+    return [i for i in items if isinstance(i, str)], items[-1]
+
+
+class TestStreaming:
+    def test_gemini_stream(self):
+        body = sse(
+            {"candidates": [{"content": {"parts": [{"text": "Hello "}]}}]},
+            {"candidates": [{"content": {"parts": [{"text": "world [1]"}]}, "finishReason": "STOP"}],
+             "usageMetadata": {"promptTokenCount": 9, "candidatesTokenCount": 3}},
+        )
+        transport, seen = capture(httpx.Response(200, content=body, headers={"content-type": "text/event-stream"}))
+        deltas, final = collect(build_llm_client(make_settings(), transport).stream("SYS", "USR"))
+        assert deltas == ["Hello ", "world [1]"]
+        assert (final.text, final.input_tokens, final.output_tokens, final.finish_reason) == ("Hello world [1]", 9, 3, "STOP")
+        request = seen[0]
+        assert request.url.path == "/v1beta/models/test-model:streamGenerateContent"
+        assert request.url.params["alt"] == "sse"
+        assert request.headers["x-goog-api-key"] == KEY and KEY not in str(request.url)
+
+    def test_openai_stream(self):
+        body = sse(
+            {"choices": [{"delta": {"role": "assistant"}}]},
+            {"choices": [{"delta": {"content": "Hi "}}]},
+            {"choices": [{"delta": {"content": "there [1]"}, "finish_reason": "stop"}]},
+            {"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 2}},
+            done=True,
+        )
+        transport, seen = capture(httpx.Response(200, content=body))
+        client = build_llm_client(make_settings(llm_provider="openai", llm_model="gpt-test"), transport)
+        deltas, final = collect(client.stream("SYS", "USR"))
+        assert deltas == ["Hi ", "there [1]"]
+        assert (final.text, final.input_tokens, final.output_tokens, final.finish_reason) == ("Hi there [1]", 7, 2, "stop")
+        sent = json.loads(seen[0].content)
+        assert sent["stream"] is True and sent["stream_options"] == {"include_usage": True}
+        assert seen[0].headers["authorization"] == f"Bearer {KEY}" and KEY.encode() not in seen[0].content
+
+    @pytest.mark.parametrize("provider", ["gemini", "openai"])
+    def test_stream_http_error_is_safe(self, provider):
+        transport, _ = capture(httpx.Response(401, text=f"{BODY_ECHO} {KEY}"))
+        with pytest.raises(LLMError) as exc:
+            list(build_llm_client(make_settings(llm_provider=provider), transport).stream("s", "u"))
+        assert "credentials" in str(exc.value) and BODY_ECHO not in str(exc.value) and KEY not in str(exc.value)
+
+    @pytest.mark.parametrize("provider", ["gemini", "openai"])
+    def test_stream_without_any_text_is_an_error(self, provider):
+        transport, _ = capture(httpx.Response(200, content=sse({"candidates": [], "choices": []}, done=True)))
+        with pytest.raises(LLMError):
+            list(build_llm_client(make_settings(llm_provider=provider), transport).stream("s", "u"))
+
+    def test_stream_garbage_payload(self):
+        transport, _ = capture(httpx.Response(200, content=b"data: {not json\n\n"))
+        with pytest.raises(LLMError) as exc:
+            list(build_llm_client(make_settings(), transport).stream("s", "u"))
+        assert "not json" not in str(exc.value)
+
+    def test_stream_timeout(self):
+        def handler(request):
+            raise httpx.ReadTimeout("slow", request=request)
+
+        with pytest.raises(LLMError) as exc:
+            list(build_llm_client(make_settings(), httpx.MockTransport(handler)).stream("s", "u"))
+        assert "too long" in str(exc.value)
