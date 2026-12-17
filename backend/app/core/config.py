@@ -90,6 +90,18 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-2.0-flash"
     llm_api_key: SecretStr | None = None
     llm_temperature: float = Field(0.1, ge=0.0, le=2.0)
+    llm_timeout_seconds: float = Field(30.0, gt=0)
+    llm_max_output_tokens: int = Field(700, gt=0)
+    # Override only for an OpenAI-compatible gateway or a test server. Defaults are the public APIs.
+    llm_base_url: str | None = None
+
+    # --- Answer generation -------------------------------------------------
+    # Characters of retrieved text placed in the prompt (a budget, not a target: fewer chunks may be used).
+    max_context_chars: int = Field(12000, gt=0)
+    # Evidence gate: if the best cross-encoder score is below this, no LLM call is made and the system
+    # reports "insufficient evidence". PROVISIONAL: calibrated on a small sample (see README), to be
+    # tuned on a labelled set in Phase 9. Set very low (e.g. -100) to disable the gate.
+    min_rerank_score: float = -8.0
 
     # --- Validators --------------------------------------------------------
     @field_validator("cors_origins", "allowed_extensions", mode="before")
