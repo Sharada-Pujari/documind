@@ -103,6 +103,17 @@ class Settings(BaseSettings):
     # tuned on a labelled set in Phase 9. Set very low (e.g. -100) to disable the gate.
     min_rerank_score: float = -8.0
 
+    # --- Conversations -----------------------------------------------------
+    # A follow-up ("and for 2023?") is rewritten into a standalone question before retrieval. Only the
+    # last few messages are shown to the rewriting model, each cut to a few hundred characters.
+    history_messages: int = Field(6, ge=0)
+    history_message_chars: int = Field(400, gt=0)
+    max_conversation_title_chars: int = Field(120, gt=0)
+
+    # --- Document comparison -----------------------------------------------
+    compare_max_documents: int = Field(5, ge=2)
+    compare_chunks_per_document: int = Field(3, ge=1)
+
     # --- Validators --------------------------------------------------------
     @field_validator("cors_origins", "allowed_extensions", mode="before")
     @classmethod

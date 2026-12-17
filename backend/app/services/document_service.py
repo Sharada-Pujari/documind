@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.models.conversation import Message
 from app.models.document import Chunk, Document, DocumentStatus
 from app.models.user import User
 from app.services.vector_store_service import VectorStore
@@ -201,6 +202,28 @@ def list_chunks(
     return list(items), total
 
 
+def scrub_history(db: Session, owner_id: uuid.UUID, document_id: uuid.UUID) -> int:
+    """Remove a deleted document's excerpts from saved answers (called when the document is deleted).
+
+    Deleting a document is meant to remove its text. Saved answers keep the source's name, pages and
+    ``cited`` flag so the history still reads sensibly, but the stored excerpt is blanked. The answer
+    sentences the model wrote cannot be scrubbed. Returns how many messages changed."""
+    target = str(document_id)
+    changed = 0
+    rows = db.scalars(select(Message).where(Message.owner_id == owner_id, Message.role == "assistant")).all()
+    for message in rows:
+        payload = message.payload
+        sources = (payload or {}).get("sources") or []
+        if not any(s.get("document_id") == target for s in sources):
+            continue
+        new_sources = [
+            {**s, "excerpt": "", "document_deleted": True} if s.get("document_id") == target else s for s in sources
+        ]
+        message.payload = {**payload, "sources": new_sources}  # reassign: in-place JSON edits are not tracked
+        changed += 1
+    return changed
+
+
 def delete_document(
     db: Session,
     owner_id: uuid.UUID,
@@ -214,6 +237,7 @@ def delete_document(
     # user can retry. The reverse order could leave orphaned vectors that stay searchable
     # after the user believes the document is gone.
     vector_store.delete_document(owner_id, document.id)
+    scrub_history(db, owner_id, document.id)  # same transaction as the delete below
     db.execute(delete(Chunk).where(Chunk.document_id == document.id))
     db.delete(document)
     db.commit()
