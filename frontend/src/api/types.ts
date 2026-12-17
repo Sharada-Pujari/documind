@@ -163,3 +163,124 @@ export interface Health {
   app: string;
   version: string;
 }
+
+// ----------------------------------------------------------------------------- evaluation
+export interface RetrievalModeMetrics {
+  label: string;
+  n_questions?: number;
+  "precision@1"?: number | null;
+  "precision@3"?: number | null;
+  "precision@5"?: number | null;
+  "recall@1"?: number | null;
+  "recall@3"?: number | null;
+  "recall@5"?: number | null;
+  mrr?: number | null;
+  mean_latency_ms?: number | null;
+  not_computed?: string;
+}
+
+export interface GateSweepRow {
+  threshold: number;
+  refusal_precision: number | null;
+  refusal_recall: number | null;
+  false_refusal_rate: number | null;
+}
+
+export interface GateMetrics {
+  threshold: number;
+  n_answerable: number;
+  n_unanswerable: number;
+  true_refusals: number;
+  missed_refusals: number;
+  false_refusals: number;
+  true_answers: number;
+  refusal_precision: number | null;
+  refusal_recall: number | null;
+  false_refusal_rate: number | null;
+  lowest_answerable_score: number | null;
+  highest_unanswerable_score: number | null;
+  margin?: number;
+  sweep: GateSweepRow[];
+}
+
+export interface GenerationMetrics {
+  status: "computed" | "not_computed";
+  reason?: string;
+  provider?: string;
+  model?: string;
+  judge?: string;
+  faithfulness?: number | null;
+  faithfulness_n?: number;
+  faithfulness_judge_failures?: number;
+  answer_relevancy?: number | null;
+  answer_relevancy_n?: number;
+  answer_relevancy_judge_failures?: number;
+  answerable_answered?: number;
+  answerable_total?: number;
+  unanswerable_refused?: number;
+  unanswerable_total?: number;
+  model_errors?: number;
+}
+
+export interface EvaluationMetrics {
+  retrieval: Record<string, RetrievalModeMetrics>;
+  context: { top_k: number; n_questions: number; precision: number | null; recall: number | null };
+  gate: GateMetrics;
+  generation: GenerationMetrics;
+}
+
+export interface EvaluationSummary {
+  dataset: string;
+  questions_total: number;
+  questions_scored: number;
+  answerable: number;
+  unanswerable: number;
+  skipped: { id: string; reason: string }[];
+  documents: string[];
+  chunks: number;
+}
+
+export interface EvaluationRetrievedItem {
+  document: string;
+  chunk_index: number;
+  pages: [number, number];
+  relevant: boolean;
+  rerank_score: number | null;
+}
+
+export interface EvaluationQuestionResult {
+  id: string;
+  question: string;
+  answerable: boolean;
+  evidence_count: number;
+  modes: Record<
+    string,
+    { reciprocal_rank?: number; retrieved?: EvaluationRetrievedItem[]; not_computed?: string }
+  >;
+  gate: { best_rerank_score: number | null; refused: boolean; reason: string | null };
+  generation?: {
+    answered: boolean;
+    answer?: string;
+    faithfulness?: number;
+    answer_relevancy?: number;
+    error?: string;
+    faithfulness_error?: string;
+    answer_relevancy_error?: string;
+  };
+}
+
+export interface EvaluationRun {
+  id: string;
+  status: "pending" | "running" | "completed" | "failed";
+  dataset: string;
+  config: Record<string, string | number | boolean | null>;
+  summary: EvaluationSummary | null;
+  metrics: EvaluationMetrics | null;
+  notes: string[] | null;
+  error_message: string | null;
+  progress_done: number;
+  progress_total: number;
+  created_at: string;
+  completed_at: string | null;
+  per_question?: EvaluationQuestionResult[] | null;
+}

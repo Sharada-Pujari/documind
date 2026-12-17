@@ -7,6 +7,7 @@ import type {
   ConversationDetail,
   ConversationOut,
   DocumentOut,
+  EvaluationRun,
   Health,
   Readiness,
   UploadResult,
@@ -146,4 +147,17 @@ export async function fetchHealth(): Promise<Health> {
 export async function fetchReadiness(): Promise<Readiness> {
   const res = await api.get<Readiness>("/health/ready", { validateStatus: (s) => s === 200 || s === 503 });
   return res.data;
+}
+
+// ----------------------------------------------------------------------------- evaluation
+export async function startEvaluation(includeGeneration: boolean): Promise<EvaluationRun> {
+  return (await api.post<EvaluationRun>("/evaluation/runs", { include_generation: includeGeneration })).data;
+}
+
+export async function listEvaluations(): Promise<EvaluationRun[]> {
+  return (await api.get<{ items: EvaluationRun[] }>("/evaluation/runs")).data.items;
+}
+
+export async function getEvaluation(id: string): Promise<EvaluationRun> {
+  return (await api.get<EvaluationRun>(`/evaluation/runs/${id}`)).data;
 }

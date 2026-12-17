@@ -5,6 +5,7 @@ import { Spinner } from "./components/ui";
 import { ChatPage } from "./pages/ChatPage";
 import { ComparePage } from "./pages/ComparePage";
 import { DocumentsPage } from "./pages/DocumentsPage";
+import { EvaluationPage } from "./pages/EvaluationPage";
 import { LoginPage } from "./pages/LoginPage";
 import { AuthProvider, useAuth } from "./state/auth";
 
@@ -12,6 +13,7 @@ const PAGES = [
   { id: "chat", label: "Chat" },
   { id: "documents", label: "Documents" },
   { id: "compare", label: "Compare" },
+  { id: "evaluation", label: "Evaluation" },
 ] as const;
 type PageId = (typeof PAGES)[number]["id"];
 
@@ -61,6 +63,7 @@ function Shell() {
         {page === "chat" && <ChatPage />}
         {page === "documents" && <DocumentsPage />}
         {page === "compare" && <ComparePage />}
+        {page === "evaluation" && <EvaluationPage />}
       </main>
     </div>
   );
