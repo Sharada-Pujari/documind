@@ -7,3 +7,33 @@
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
+
+/* Model output rendered from Markdown (react-markdown never emits raw HTML). */
+.answer {
+  @apply text-sm leading-relaxed text-slate-800;
+}
+.answer > * + * {
+  @apply mt-2;
+}
+.answer ul {
+  @apply list-disc pl-5;
+}
+.answer ol {
+  @apply list-decimal pl-5;
+}
+.answer li + li {
+  @apply mt-1;
+}
+.answer strong {
+  @apply font-semibold text-slate-900;
+}
+.answer code {
+  @apply rounded bg-slate-200 px-1 py-0.5 text-xs;
+}
+.answer table {
+  @apply w-full border-collapse text-left text-xs;
+}
+.answer th,
+.answer td {
+  @apply border border-slate-300 px-2 py-1;
+}
