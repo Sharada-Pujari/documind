@@ -157,6 +157,37 @@ def main(base: str) -> int:
         check(f"foreign document id in a filter is 404 ({mode})", run_search(other, "annual leave", mode, document_ids=[pdf_id]).status_code == 404)
     check("search without a token is 401", client.post("/search", json={"query": "leave"}).status_code == 401)
 
+    # ---- Phase 6: grounded answers. No API key is assumed: the refusal path must work without one, and
+    # the answer path is only checked when the server has a key (otherwise it must say so with a 503).
+    print("Asking through POST /api/chat...")
+
+    def chat(headers, question, **extra):
+        return client.post("/chat", headers=headers, json={"question": question, **extra})
+
+    refusal = chat(me, "What is the capital of France?")
+    check("unrelated question is refused (200, insufficient evidence, no model call)",
+          refusal.status_code == 200 and refusal.json()["sufficient_evidence"] is False
+          and refusal.json()["insufficient_reason"] == "low_relevance" and refusal.json()["generation"] is None
+          and refusal.json()["sources"] == [])
+    print(f"    refused with top rerank score {refusal.json()['retrieval']['top_rerank_score']:.2f} "
+          f"(threshold {refusal.json()['retrieval']['min_rerank_score']})")
+    check("other user asking about my documents gets no_evidence",
+          chat(other, "How many days of annual leave do employees get?").json()["insufficient_reason"] == "no_evidence")
+    check("foreign document id in a chat filter is 404", chat(other, "annual leave", document_ids=[pdf_id]).status_code == 404)
+    check("chat without a token is 401", client.post("/chat", json={"question": "leave"}).status_code == 401)
+    answer = chat(me, "How many days of annual leave do employees get?")
+    if answer.status_code == 503:
+        print(f"    (skipped) no language model configured on the server: {answer.json()['detail']}")
+    else:
+        check("answerable question returns 200", answer.status_code == 200)
+        body = answer.json()
+        print(f"    answer: {body['answer']!r}  ({body['generation']['provider']}/{body['generation']['model']}, {body['generation']['llm_ms']} ms)")
+        check("answer cites at least one supplied source",
+              body["sufficient_evidence"] and any(s["cited"] for s in body["sources"]))
+        check("cited sources are my documents", {s["document_id"] for s in body["sources"]} <= set(ids.values()))
+
+        check("cited sources are my documents", {s["document_id"] for s in body["sources"]} <= set(ids.values()))
+
     dup = client.post("/documents/upload", headers=me, files=[("files", ("copy.pdf", (SAMPLES / NAMES[1]).read_bytes()))])
     check("duplicate content detected", dup.json()["results"][0]["outcome"] == "duplicate")
 
