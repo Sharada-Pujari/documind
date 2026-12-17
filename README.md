@@ -12,11 +12,12 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 | 2. Auth, upload, validation, extraction, cleaning, chunking, background ingestion | done |
 | 3. Embeddings + Qdrant storage, deletion and re-indexing | done |
 | 4. Semantic search, BM25 keyword search, `POST /api/search` | done |
-| 5. Hybrid fusion (RRF) and cross-encoder reranking | **done** |
-| 6. Grounded LLM answers with an "insufficient evidence" gate | next |
-| 7-10. Citations and history, UI, evaluation, hardening | planned |
+| 5. Hybrid fusion (RRF) and cross-encoder reranking | done |
+| 6. Grounded LLM answers with an "insufficient evidence" gate, `POST /api/chat` | **done** (live model calls unverified: see below) |
+| 7. Conversation history, document comparison | next |
+| 8-10. UI, evaluation, hardening, Docker | planned |
 
-What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. There is no chat or generated answer yet; that is Phase 6.
+What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. There is no conversation memory yet (Phase 7).
 
 ## Quick start (local development)
 
@@ -158,6 +159,38 @@ Use it with `POST /api/search` and `{"mode": "hybrid"}`. Add `"rerank": false` t
 
 **Latency** on this CPU-only machine (12 to 20 chunks): embed about 50 ms, Qdrant about 10 ms, BM25 about 3 ms, fusion under 1 ms, rerank about 0.5 to 0.9 s (linear in the number of candidates). Lowering `RERANK_CANDIDATES` trades recall for speed.
 
+## How grounded answers work (Phase 6)
+
+```
+question --> hybrid retrieval (Phase 5) --> EVIDENCE GATE --> grounded prompt --> LLM --> OUTPUT CHECK --> response
+                                                |  too weak? refuse here,                    |  unknown [n] removed,
+                                                |  the LLM is never called                   |  no valid citation => refused
+```
+
+`POST /api/chat` with `{"question": "...", "document_ids": [...], "top_k": 5}` (the last two are optional). The response has `answer`, `sufficient_evidence`, `insufficient_reason`, `sources` (document name, pages, section, excerpt, scores, and `cited: true/false`), `retrieval` (reranked?, best score, threshold, stage timings) and `generation` (provider, model, tokens, latency; `null` when the model was not called).
+
+**Four defences, because a prompt alone is not a guarantee** (`services/answer_service.py`)
+1. **Evidence gate before the model.** No chunks, or a best cross-encoder score below `MIN_RERANK_SCORE`, returns `insufficient_reason: no_evidence | low_relevance` without calling the LLM. A model that is never asked cannot hallucinate, and it costs nothing.
+2. **Grounded system prompt.** Use only the numbered excerpts, cite `[n]` after every fact, reply exactly `INSUFFICIENT_EVIDENCE` when the excerpts do not answer, flag disagreeing documents (2023 vs 2024 policy) instead of merging them.
+3. **Prompt-injection hygiene.** A document can contain "ignore previous instructions...". Retrieved text is *untrusted data*: it goes only into the user message inside `<excerpt>` elements, never the system prompt; look-alikes of our delimiters inside the text (`</excerpt>`, `<question>`) are neutralised so a document cannot close the element and forge structure; document names are attribute-escaped; the prompt says explicitly that excerpts may contain orders and must not be obeyed; and the model has no tools, so even a successful injection can only change words, never take an action.
+4. **Output validation.** Citation markers are checked against the excerpts that were actually supplied. Unknown ones are removed (`[7]` when only 3 excerpts existed), `[1, 2]` is normalised to `[1][2]`, and an answer with **no** valid citation is rejected (`uncited_answer`). This also catches a model that obeyed an injection ("PWNED") instead of answering. The `sources` list is built by the server from its own records, never from text the model wrote.
+
+**Providers** (`services/llm_service.py`): Gemini or OpenAI, chosen with `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` in `.env`. They are called over plain HTTPS with `httpx` (no vendor SDK, so the exact request is visible and testable). The key travels only in a header, never in a URL or body, and is never logged; provider error bodies are never copied into responses (a `401` becomes "provider rejected the credentials", never the provider's text). The model client is created only after the gate passes, so refusals work even with no key; an answer that needs the model without a key returns `503`, a provider failure `502`.
+
+**The gate threshold, measured, not guessed** (`python -m scripts.calibrate_gate`, real models, 12 answerable and 12 unanswerable questions over the 4 sample files; scores are cross-encoder logits for the best chunk):
+
+| | lowest / highest | examples |
+|---|---|---|
+| answerable questions | lowest **-6.30** ("what happens to leave of someone who joins mid-year?"), typically 0.7 to 7.6 | |
+| unanswerable questions | highest **-8.43** ("how much is the annual bonus?"), typically -10 to -11 | capital of France, VPN password, dress code |
+
+`MIN_RERANK_SCORE=-8.0` separates this set perfectly, but only by **0.43** on the unanswerable side: "annual bonus" is close to leave topics, and a similar near-miss in your data could slip through (the model's own rule 2 is then the backstop). Raising the threshold refuses more junk and starts refusing answerable paraphrases (at -6 one answerable question is refused). Tiny corpus, hand-written questions, four near-duplicate files: this is a starting point, and Phase 9 recalibrates on a labelled set.
+
+**What is and is not verified**
+- Verified by tests (no network): request and response shape of both providers against mocked HTTP, key secrecy, error mapping, the gate, prompt construction, delimiter neutralisation, citation validation, isolation between users, and that logs contain no question, answer or document text. Two defences were mutation-checked: disabling delimiter neutralisation or the uncited-answer check makes tests fail.
+- Verified live: the retrieval, the gate and the refusal path against the real models, the `503` without a key.
+- **Not verified: any real Gemini or OpenAI response.** No API key was available while building this phase, so how a real model follows the prompt (including how well it resists injection and whether its model name is current; defaults can age) is untested. Set a key and run `python -m scripts.smoke_test`: its answer section runs only when the server has a key. Faithfulness is measured in Phase 9.
+
 ## API (Phase 2)
 
 | Method | Path | Purpose |
@@ -171,6 +204,7 @@ Use it with `POST /api/search` and `{"mode": "hybrid"}`. Add `"rerank": false` t
 | GET | `/api/documents/{id}/status` | Processing status and error message |
 | GET | `/api/documents/{id}/chunks` | Inspect the stored chunks |
 | POST | `/api/search` | Retrieve chunks: `semantic`, `keyword` or `hybrid` (RRF + rerank), optional `top_k`, `document_ids`, `rerank` |
+| POST | `/api/chat` | Grounded, cited answer from your documents, or an "insufficient evidence" refusal (`question`, optional `document_ids`, `top_k`) |
 | DELETE | `/api/documents/{id}` | Delete the document, its vectors, its chunks and its file |
 
 Another user's document returns `404`, never `403`, so IDs cannot be probed.
@@ -193,6 +227,9 @@ Something else already owns that host port (typically a PostgreSQL installed nat
 
 **New routes return 404 / code changes do not appear (Windows)**
 A previous `uvicorn --reload` can leave an orphaned worker that keeps serving port 8000 after you close its window. Look for it with `netstat -ano | findstr :8000` and stop leftover `python.exe` processes before restarting.
+
+**`POST /api/chat` returns 503 "The language model is not configured"**
+Set `LLM_API_KEY` (and `LLM_PROVIDER`, `LLM_MODEL`) in `.env` and restart the backend. Questions the evidence gate refuses never need a key. `502` means the provider call failed (bad key, unknown model name, rate limit, timeout); the message says which, without echoing the provider's response. Model names are retired over time: if you get "model not found", pick a current one.
 
 **Frontend shows "Cannot reach the backend API" / `ECONNREFUSED` in the Vite log**
 The backend is not running on port 8000. Start it (step 3 above).
