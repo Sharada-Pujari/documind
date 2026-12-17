@@ -61,3 +61,34 @@ class ExplodingReranker(FakeReranker):
         from app.services.reranker_service import RerankerError
 
         raise RerankerError("The reranking model could not be run.")
+
+
+class FakeLLM:
+    """Scripted language model. ``reply`` is a string or a function (system, user) -> string.
+    Records every call so tests can inspect exactly what the model was shown."""
+
+    provider = "fake"
+    model = "fake-llm"
+
+    def __init__(self, reply="INSUFFICIENT_EVIDENCE", finish_reason: str | None = "stop") -> None:
+        self.reply = reply
+        self.finish_reason = finish_reason
+        self.calls: list[tuple[str, str]] = []
+
+    def generate(self, system: str, user: str):
+        from app.services.llm_service import LLMResult
+
+        self.calls.append((system, user))
+        text = self.reply(system, user) if callable(self.reply) else self.reply
+        return LLMResult(
+            text=text, provider=self.provider, model=self.model,
+            input_tokens=len(user) // 4, output_tokens=len(text) // 4, finish_reason=self.finish_reason,
+        )
+
+
+class FailingLLM(FakeLLM):
+    def generate(self, system: str, user: str):
+        from app.services.llm_service import LLMError
+
+        self.calls.append((system, user))
+        raise LLMError("The language model took too long to respond.")
