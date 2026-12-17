@@ -16,9 +16,10 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 | 6. Grounded LLM answers with an "insufficient evidence" gate, `POST /api/chat` | **done** (live model calls unverified: see below) |
 | 7. Conversations, follow-up rewriting, streaming, document comparison | **done** |
 | 8. React frontend: chat with streaming, history, citations, document filter, comparison | **done** |
-| 9-10. Evaluation, hardening, Docker | planned |
+| 9. Evaluation (retrieval, context, evidence gate, answer quality) and security hardening | **done** (answer-quality metrics need a real model: not yet run) |
+| 10. Docker, CI, final documentation | planned |
 
-What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. There is no conversation memory yet (Phase 7).
+What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. On top of that: **conversations** with follow-up questions, **streamed** answers, **document comparison**, a **React interface** for all of it, an **evaluation dashboard**, and an answer cache, rate limits and security headers.
 
 ## Quick start (local development)
 
@@ -230,6 +231,74 @@ Design decisions worth knowing:
 
 Known quirk found while testing: with the *stub* model, a follow-up that changes topic is rewritten into a query that still carries the previous topic, so it can retrieve the old documents and skip the refusal. The stub's rewrite is naive; the real rewrite prompt tells the model not to add context a question does not need, but I cannot confirm how a real model behaves without a key.
 
+## Evaluation (Phase 9)
+
+"It seems to work" is not a result. `POST /api/evaluation/runs` (or the **Evaluation** page) runs a labelled question set through the production code path on *your* documents and stores the measured numbers.
+
+**The dataset** (`backend/app/evaluation/datasets/leave_policy.json`) has 12 answerable questions and 8 unanswerable ones, written for the files in `sample_docs/`. An answerable question lists its **evidence**: a phrase that must appear in a retrieved chunk of a named document (for example `{"document": "2023", "phrase": "18 days of paid annual leave"}`). A chunk is *relevant* if it contains an evidence phrase, so relevance is decided by a string match, not by a model. Before scoring, each phrase is checked against your stored chunks; a question whose evidence is not there is skipped and reported, instead of being scored as a failure.
+
+| Metric | What it answers | Needs a language model? |
+|---|---|---|
+| Precision@K, Recall@K, MRR | Which retrieval mode finds the evidence, and how high does it rank it? (semantic, keyword, hybrid, hybrid + rerank) | No |
+| Context precision / recall | Is the context given to the model relevant, relevant-first, and complete? | No |
+| Evidence gate: refusal precision / recall, false-refusal rate, threshold sweep | Does "refuse when evidence is weak" refuse the right questions? | No |
+| Faithfulness | Is every claim in the answer supported by the retrieved context? (claims extracted, then each verified) | **Yes** |
+| Answer relevancy | Does the answer address the question? (questions generated from the answer, embedding similarity to the original) | **Yes** |
+
+Every metric is a small pure function with tests against hand-computed values (`test_evaluation_metrics.py`). A metric that cannot be computed says so and why: `not_computed` is never a zero. Faithfulness and relevancy are refused for the development stub model, and are reported as not computed when no key is configured.
+
+**Results** (real runs, `python -m scripts.run_eval --files all|distinct`; raw output with per-question detail in `docs/eval/`). Embeddings `BAAI/bge-small-en-v1.5`, reranker `cross-encoder/ms-marco-MiniLM-L-6-v2`, top-5, gate -8.0, 12 answerable questions:
+
+| Retrieval mode (4 sample files, 12 chunks) | P@1 | P@3 | R@1 | R@3 | R@5 | MRR | latency |
+|---|---|---|---|---|---|---|---|
+| Semantic only | 0.667 | 0.639 | 0.542 | 1.000 | 1.000 | **0.778** | 34 ms |
+| Keyword only (BM25) | 0.500 | 0.444 | 0.417 | 0.625 | 0.917 | 0.614 | 5 ms |
+| Hybrid (RRF, no rerank) | 0.667 | 0.583 | 0.583 | 0.917 | 0.917 | **0.778** | 37 ms |
+| Hybrid + rerank (production) | 0.583 | 0.556 | 0.500 | 0.833 | 0.875 | 0.697 | 381 ms |
+
+| Retrieval mode (2 distinct files, 6 chunks) | P@1 | P@3 | R@1 | R@3 | R@5 | MRR | latency |
+|---|---|---|---|---|---|---|---|
+| Semantic only | 0.583 | 0.417 | 0.458 | 0.917 | 1.000 | 0.771 | 40 ms |
+| Keyword only (BM25) | 0.500 | 0.389 | 0.417 | 0.917 | 0.917 | 0.694 | 6 ms |
+| Hybrid (RRF, no rerank) | 0.583 | 0.389 | 0.458 | 0.917 | 1.000 | 0.757 | 43 ms |
+| Hybrid + rerank (production) | 0.583 | 0.361 | 0.500 | 0.875 | 1.000 | 0.757 | 277 ms |
+
+Context (top 5 reranked chunks): precision 0.718 / recall 0.875 (4 files); 0.743 / 1.000 (2 files).
+Evidence gate at -8.0 (both runs): refusal precision **1.00**, refusal recall **0.50**, false-refusal rate 0.00.
+
+**What these numbers do and do not say** (this is the part to be honest about):
+1. **Keyword search alone is the weakest**, as expected: the questions are paraphrased ("vacation" for "annual leave", "doctor's note" for "medical certificate"), and BM25 only matches words.
+2. **The cross-encoder reranker did not help on this data.** Reranked MRR is below semantic and hybrid on the 4-file corpus (0.697 vs 0.778) and equal to hybrid on the 2-file one, at 7-11x the latency. With 12 questions that difference is within noise, so the fair reading is "no measurable benefit here", not "reranking is bad". It earns its place for a different reason: its scores are what the evidence gate uses. A reranker trained on web search (MS MARCO) is not obviously suited to short numeric policy sentences.
+3. **The corpus is tiny.** With 6-12 chunks, the candidate lists (20 each) already contain every chunk, so fusion and reranking only reorder the whole corpus. These results cannot show how the modes compare on a large index, which is where hybrid search is supposed to pay off.
+4. **P@K is capped by construction** (one correct passage gives at most 1/K), and the 4-file corpus holds near-duplicate files, which inflates it. Recall and MRR are the fair comparison.
+5. **The evidence gate is weaker than I first believed.** It refuses 4 of 8 unanswerable questions: the off-topic ones (trivia, code, health insurance, training budget). The in-domain ones that the documents simply do not cover (sabbatical, remote work, bereavement leave, the CEO) score between -3.8 and +1.6, **the same range as genuine answers** (the lowest correct answer scores -3.76). No threshold separates them: raising it to catch the sabbatical question would start refusing real questions. The Phase 6 calibration (margin 0.43) looked fine only because its unanswerable examples were all off-topic. The gate is therefore a coarse "is this about the same subject?" filter; deciding that an on-topic question is *not answered* falls to the model's own `INSUFFICIENT_EVIDENCE` rule, **which I could not test without a real model**.
+6. The questions were written by me, who knew how the system works, and the threshold was not tuned on them. That makes the gate result a fair estimate, but the set is small and not independent of my expectations. It is a sanity check, not a benchmark.
+7. **Faithfulness and answer relevancy have not been measured**: there is no real model key on the machine that built this. Run with `include_generation=true` (checkbox on the dashboard, `--generation` in the script) once `LLM_API_KEY` is set. The judge is the same model that answered unless you configure otherwise, which biases scores upward.
+
+**Design notes.** A run executes in the background (like ingestion) and is polled, because model-judged runs can take minutes; one run per user at a time (a run that has been "running" for 30 minutes is treated as dead). Each run stores the exact configuration it measured (models, K, threshold) next to its numbers, and keeps only the last 50 per user. Logs carry counts and ids only, never questions or answers. Migration `0003` was verified on PostgreSQL (upgrade, downgrade, upgrade, no drift).
+
+## Security and abuse protection (Phase 9)
+
+| Risk | Control | Verified by |
+|---|---|---|
+| One user reading another's documents or answers | `owner_id` in every query and vector filter; foreign ids return the same 404 as unknown ids | isolation tests on every endpoint |
+| A cache serving a stale or foreign answer | Key = user + normalised question + the user's **(document id, version, content hash)** list + K + model + sampling + retrieval settings + gate threshold + prompt hash. Upload, delete, re-index or a settings change makes a different key; deleting a document also purges that user's entries. Only successful model answers are cached (never errors or gate refusals) | 26 tests, plus mutation checks on every part of the key (one survivor found and fixed) |
+| Password guessing | `/auth/login` limited **per client address and per e-mail** (10/min each, configurable), 429 + `Retry-After`; registration limited too | 33 hardening tests |
+| Model-cost abuse | One per-user budget (30/min) shared by chat, conversations, streaming and compare | tests |
+| Forged client address | `X-Forwarded-For` is ignored unless `TRUST_PROXY_HEADERS=true` (set it only behind a proxy that overwrites the header) | test with forged headers |
+| Clickjacking, MIME sniffing, referrer leaks, cached answers | `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Cache-Control: no-store` and `default-src 'none'` CSP on `/api`, HSTS in production over HTTPS. Pure ASGI middleware so streaming is untouched | tests incl. SSE |
+| API schema exposure | `/docs`, `/redoc`, `/openapi.json` are disabled when `APP_ENV=production`, which also refuses the placeholder secret | tests |
+| Document content in logs | Logs carry counts, ids and timings only | caplog tests on chat, cache hits, evaluation |
+| Prompt injection from documents or history | Phase 6/7: untrusted text only inside delimited `<excerpt>` blocks with look-alikes neutralised, a grounded system prompt, output citation validation | mutation-checked |
+| Vulnerable dependencies | `npm audit`: 0 vulnerabilities. `pip-audit`: nothing in runtime dependencies; findings only in `pip` itself and the dev-only `pytest` | run on the final tree |
+
+**Known limits** (so nobody assumes more protection than exists):
+- The cache and the rate limiter are **in-process**. With several workers each has its own copy, so the effective limit is multiplied and a cache hit on one worker is a miss on another. A shared store (Redis) is the production fix.
+- The JWT is kept in `sessionStorage`, so injected script could read it. The defences are that the UI never renders raw HTML (answers are Markdown with HTML disabled) and, when served through the bundled nginx, a strict Content-Security-Policy.
+- There is no e-mail verification, password reset, account lockout (only rate limits) or token revocation; tokens simply expire.
+- A per-e-mail login limit means someone can make a known account wait up to a minute to log in. That is the price of capping guessing from many addresses.
+- TLS is not handled by the app; terminate HTTPS in front of it.
+
 ## API (Phase 2)
 
 | Method | Path | Purpose |
@@ -249,6 +318,8 @@ Known quirk found while testing: with the *stub* model, a follow-up that changes
 | POST | `/api/conversations/{id}/messages` | Ask inside a conversation (follow-ups are rewritten); saves both turns |
 | POST | `/api/conversations/{id}/messages/stream` | Same, as server-sent events |
 | POST | `/api/compare` | Compare 2+ of your documents on a topic, each gated on its own |
+| POST | `/api/evaluation/runs` | Start an evaluation of the pipeline on your documents (202; runs in the background) |
+| GET | `/api/evaluation/runs`, `/api/evaluation/runs/{id}` | List runs / one run with per-question detail |
 | DELETE | `/api/documents/{id}` | Delete the document, its vectors, its chunks and its file |
 
 Another user's document returns `404`, never `403`, so IDs cannot be probed.
