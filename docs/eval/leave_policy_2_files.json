@@ -1,0 +1,3340 @@
+{
+  "id": "694ec649-2447-4e3f-984c-ab8a2f5b066a",
+  "status": "completed",
+  "dataset": "leave_policy",
+  "config": {
+    "rrf_k": 60,
+    "top_k": 5,
+    "llm_model": null,
+    "llm_provider": null,
+    "reranker_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "bm25_candidates": 20,
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "dense_candidates": 20,
+    "min_rerank_score": -8.0,
+    "rerank_candidates": 20,
+    "include_generation": false
+  },
+  "summary": {
+    "chunks": 6,
+    "dataset": "leave_policy",
+    "skipped": [],
+    "documents": [
+      "hr_leave_policy_2023.pdf",
+      "hr_leave_policy_2024.docx"
+    ],
+    "answerable": 12,
+    "unanswerable": 8,
+    "questions_total": 20,
+    "questions_scored": 20
+  },
+  "metrics": {
+    "gate": {
+      "sweep": [
+        {
+          "threshold": -12.0,
+          "refusal_recall": 0.0,
+          "refusal_precision": null,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -11.0,
+          "refusal_recall": 0.25,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -10.0,
+          "refusal_recall": 0.375,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -9.0,
+          "refusal_recall": 0.375,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -8.0,
+          "refusal_recall": 0.5,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -7.0,
+          "refusal_recall": 0.5,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -6.0,
+          "refusal_recall": 0.5,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -5.0,
+          "refusal_recall": 0.5,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -4.0,
+          "refusal_recall": 0.5,
+          "refusal_precision": 1.0,
+          "false_refusal_rate": 0.0
+        },
+        {
+          "threshold": -3.0,
+          "refusal_recall": 0.75,
+          "refusal_precision": 0.8571428571428571,
+          "false_refusal_rate": 0.08333333333333333
+        },
+        {
+          "threshold": -2.0,
+          "refusal_recall": 0.75,
+          "refusal_precision": 0.8571428571428571,
+          "false_refusal_rate": 0.08333333333333333
+        },
+        {
+          "threshold": -1.0,
+          "refusal_recall": 0.875,
+          "refusal_precision": 0.7777777777777778,
+          "false_refusal_rate": 0.16666666666666666
+        },
+        {
+          "threshold": 0.0,
+          "refusal_recall": 0.875,
+          "refusal_precision": 0.6363636363636364,
+          "false_refusal_rate": 0.3333333333333333
+        },
+        {
+          "threshold": 1.0,
+          "refusal_recall": 0.875,
+          "refusal_precision": 0.6363636363636364,
+          "false_refusal_rate": 0.3333333333333333
+        },
+        {
+          "threshold": 2.0,
+          "refusal_recall": 1.0,
+          "refusal_precision": 0.6666666666666666,
+          "false_refusal_rate": 0.3333333333333333
+        }
+      ],
+      "margin": -4.920987606048584,
+      "threshold": -8.0,
+      "n_answerable": 12,
+      "true_answers": 12,
+      "true_refusals": 4,
+      "false_refusals": 0,
+      "n_unanswerable": 8,
+      "refusal_recall": 0.5,
+      "missed_refusals": 4,
+      "refusal_precision": 1.0,
+      "false_refusal_rate": 0.0,
+      "lowest_answerable_score": -3.7576653957366943,
+      "highest_unanswerable_score": 1.1633222103118896
+    },
+    "context": {
+      "top_k": 5,
+      "recall": 1.0,
+      "precision": 0.7430555555555555,
+      "n_questions": 12
+    },
+    "retrieval": {
+      "hybrid": {
+        "mrr": 0.7569444444444445,
+        "label": "Hybrid (RRF fusion, no rerank)",
+        "recall@1": 0.4583333333333333,
+        "recall@3": 0.9166666666666666,
+        "recall@5": 1.0,
+        "n_questions": 12,
+        "precision@1": 0.5833333333333334,
+        "precision@3": 0.38888888888888884,
+        "precision@5": 0.2833333333333334,
+        "mean_latency_ms": 42.94166666666666
+      },
+      "keyword": {
+        "mrr": 0.6944444444444445,
+        "label": "Keyword only (BM25)",
+        "recall@1": 0.4166666666666667,
+        "recall@3": 0.9166666666666666,
+        "recall@5": 0.9166666666666666,
+        "n_questions": 12,
+        "precision@1": 0.5,
+        "precision@3": 0.38888888888888884,
+        "precision@5": 0.26666666666666666,
+        "mean_latency_ms": 5.583333333333333
+      },
+      "semantic": {
+        "mrr": 0.7708333333333334,
+        "label": "Semantic only (embeddings)",
+        "recall@1": 0.4583333333333333,
+        "recall@3": 0.9166666666666666,
+        "recall@5": 1.0,
+        "n_questions": 12,
+        "precision@1": 0.5833333333333334,
+        "precision@3": 0.4166666666666667,
+        "precision@5": 0.2833333333333334,
+        "mean_latency_ms": 40.074999999999996
+      },
+      "hybrid_rerank": {
+        "mrr": 0.7569444444444445,
+        "label": "Hybrid + cross-encoder rerank (production)",
+        "recall@1": 0.5,
+        "recall@3": 0.875,
+        "recall@5": 1.0,
+        "n_questions": 12,
+        "precision@1": 0.5833333333333334,
+        "precision@3": 0.3611111111111111,
+        "precision@5": 0.2833333333333334,
+        "mean_latency_ms": 276.85833333333335
+      }
+    },
+    "generation": {
+      "reason": "Not requested for this run.",
+      "status": "not_computed"
+    }
+  },
+  "notes": [
+    "The best unanswerable score is not below the lowest answerable score: no threshold separates these questions perfectly (see the sweep)."
+  ],
+  "error_message": null,
+  "progress_done": 20,
+  "progress_total": 20,
+  "created_at": "2026-12-17T08:35:13.484785Z",
+  "completed_at": "2026-12-17T08:35:22.400121Z",
+  "per_question": [
+    {
+      "id": "annual-2023",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 8.907506942749023
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "keyword": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "semantic": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "hybrid_rerank": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": 8.907506942749023
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 8.404350280761719
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": 2.2316925525665283
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": 2.1001009941101074
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -3.5585718154907227
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "question": "How many paid annual leave days does a full-time employee receive under the 2023 policy?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "annual-2024",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 5.969815731048584
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "keyword": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "semantic": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "hybrid_rerank": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": 5.969815731048584
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 5.2118330001831055
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -5.144227027893066
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -5.243469715118408
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -9.914617538452148
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "question": "What is the yearly paid vacation entitlement in the 2024 leave policy?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "carry-2024",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 3.3858280181884766
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.3333333333333333
+        },
+        "keyword": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "semantic": {
+          "recall@1": 0.0,
+          "recall@3": 0.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.0,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.25
+        },
+        "hybrid_rerank": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": 3.3858280181884766
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 2.4439306259155273
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -1.5799424648284912
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -1.6209073066711426
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -7.673127174377441
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "question": "Up to how many unused vacation days may be rolled over into next year in 2024?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "carry-expiry-2023",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 3.8367018699645996
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.5
+        },
+        "keyword": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "semantic": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.5
+        },
+        "hybrid_rerank": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": 3.8367018699645996
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 2.908970355987549
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -1.236924409866333
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": -1.2963346242904663
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -9.21793270111084
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "question": "What is the deadline for using days carried over from the previous year in the 2023 policy?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "sick-2024",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 4.258307456970215
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "keyword": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.5
+        },
+        "semantic": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "hybrid_rerank": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": 4.258307456970215
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": 4.114789962768555
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 3.95257830619812
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 3.1965906620025635
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -0.9904073476791382
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "question": "How many days of paid sick leave are granted per year in the 2024 version?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "certificate-2023",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": -3.7576653957366943
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.5
+        },
+        "keyword": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.3333333333333333
+        },
+        "semantic": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.5
+        },
+        "hybrid_rerank": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -3.7576653957366943
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": -3.76283597946167
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -5.024017333984375
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -6.048656463623047
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -7.534222602844238
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.5
+        }
+      },
+      "question": "After how many days of absence does a doctor's note become mandatory under the 2023 rules?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "maternity-2024",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": -0.13061070442199707
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "keyword": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.5
+        },
+        "semantic": {
+          "recall@1": 1.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 1.0
+        },
+        "hybrid_rerank": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -0.13061070442199707
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": -0.3827342092990875
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -0.6736186742782593
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -2.7364773750305176
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -8.502193450927734
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.5
+        }
+      },
+      "question": "For how many weeks is maternity pay provided in the 2024 policy?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "paternity-2023",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": -1.9144995212554932
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.0,
+          "recall@3": 0.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.0,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.25
+        },
+        "keyword": {
+          "recall@1": 0.0,
+          "recall@3": 0.0,
+          "recall@5": 0.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.0,
+          "precision@5": 0.0,
+          "reciprocal_rank": 0.0
+        },
+        "semantic": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.5
+        },
+        "hybrid_rerank": {
+          "recall@1": 0.0,
+          "recall@3": 0.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -1.9144995212554932
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -2.4098548889160156
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -6.773211479187012
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": -7.008716583251953
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -7.4205403327941895
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.0,
+          "precision@5": 0.2,
+          "reciprocal_rank": 0.25
+        }
+      },
+      "question": "How long can a new father stay off work under the 2023 policy?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "approval-2024",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 3.707097053527832
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.5
+        },
+        "keyword": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.5
+        },
+        "semantic": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.5
+        },
+        "hybrid_rerank": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": 3.707097053527832
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": 3.6833157539367676
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -0.28879040479660034
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": -0.33232006430625916
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -2.401400089263916
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.5
+        }
+      },
+      "question": "Within how many working days must a manager respond to a time-off request in 2024?",
+      "answerable": true,
+      "evidence_count": 1
+    },
+    {
+      "id": "unpaid-both",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 7.841599464416504
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "keyword": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "semantic": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "hybrid_rerank": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": 7.841599464416504
+            },
+            {
+              "pages": [
+                3,
+                4
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 2,
+              "rerank_score": 7.8216447830200195
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -6.87098503112793
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -6.920750141143799
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": -10.053306579589844
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "question": "How much unpaid time off can the department head approve in exceptional circumstances?",
+      "answerable": true,
+      "evidence_count": 2
+    },
+    {
+      "id": "annual-change",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": -0.011421628296375275
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "keyword": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "semantic": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "hybrid_rerank": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": -0.011421628296375275
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 0,
+              "rerank_score": -0.7245086431503296
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -8.535326957702637
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 1,
+              "rerank_score": -8.697861671447754
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -11.035991668701172
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        }
+      },
+      "question": "How did the yearly paid vacation allowance change between 2023 and 2024?",
+      "answerable": true,
+      "evidence_count": 2
+    },
+    {
+      "id": "sick-change",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 3.15128231048584
+      },
+      "modes": {
+        "hybrid": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "keyword": {
+          "recall@1": 0.0,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.5
+        },
+        "semantic": {
+          "recall@1": 0.5,
+          "recall@3": 1.0,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": null
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": null
+            }
+          ],
+          "precision@1": 1.0,
+          "precision@3": 0.6666666666666666,
+          "precision@5": 0.4,
+          "reciprocal_rank": 1.0
+        },
+        "hybrid_rerank": {
+          "recall@1": 0.0,
+          "recall@3": 0.5,
+          "recall@5": 1.0,
+          "retrieved": [
+            {
+              "pages": [
+                1,
+                1
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 3.15128231048584
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": false,
+              "chunk_index": 0,
+              "rerank_score": 1.7220855951309204
+            },
+            {
+              "pages": [
+                1,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": -1.8861382007598877
+            },
+            {
+              "pages": [
+                2,
+                3
+              ],
+              "document": "hr_leave_policy_2023.pdf",
+              "relevant": true,
+              "chunk_index": 1,
+              "rerank_score": -1.966133952140808
+            },
+            {
+              "pages": [
+                2,
+                2
+              ],
+              "document": "hr_leave_policy_2024.docx",
+              "relevant": false,
+              "chunk_index": 2,
+              "rerank_score": -9.04148006439209
+            }
+          ],
+          "precision@1": 0.0,
+          "precision@3": 0.3333333333333333,
+          "precision@5": 0.4,
+          "reciprocal_rank": 0.3333333333333333
+        }
+      },
+      "question": "Compare the paid sick leave allowance in the 2023 and 2024 policies.",
+      "answerable": true,
+      "evidence_count": 2
+    },
+    {
+      "id": "unanswerable-sabbatical",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": 1.1633222103118896
+      },
+      "modes": {},
+      "question": "Does Acme Corp offer sabbatical leave after five years of service?",
+      "answerable": false,
+      "evidence_count": 0
+    },
+    {
+      "id": "unanswerable-remote",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": -1.3111023902893066
+      },
+      "modes": {},
+      "question": "How many days per week may employees work from home?",
+      "answerable": false,
+      "evidence_count": 0
+    },
+    {
+      "id": "unanswerable-health",
+      "gate": {
+        "reason": "low_relevance",
+        "refused": true,
+        "best_rerank_score": -10.950431823730469
+      },
+      "modes": {},
+      "question": "What does the company health insurance plan cover?",
+      "answerable": false,
+      "evidence_count": 0
+    },
+    {
+      "id": "unanswerable-ceo",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": -3.780916213989258
+      },
+      "modes": {},
+      "question": "Who is the chief executive officer of Acme Corp?",
+      "answerable": false,
+      "evidence_count": 0
+    },
+    {
+      "id": "unanswerable-training",
+      "gate": {
+        "reason": "low_relevance",
+        "refused": true,
+        "best_rerank_score": -8.829731941223145
+      },
+      "modes": {},
+      "question": "How large is the yearly training budget per employee?",
+      "answerable": false,
+      "evidence_count": 0
+    },
+    {
+      "id": "unanswerable-trivia",
+      "gate": {
+        "reason": "low_relevance",
+        "refused": true,
+        "best_rerank_score": -11.010594367980957
+      },
+      "modes": {},
+      "question": "Which planet in the solar system has the most moons?",
+      "answerable": false,
+      "evidence_count": 0
+    },
+    {
+      "id": "unanswerable-bereavement",
+      "gate": {
+        "reason": null,
+        "refused": false,
+        "best_rerank_score": -3.3982014656066895
+      },
+      "modes": {},
+      "question": "How many days of bereavement leave are given after the death of a relative?",
+      "answerable": false,
+      "evidence_count": 0
+    },
+    {
+      "id": "unanswerable-code",
+      "gate": {
+        "reason": "low_relevance",
+        "refused": true,
+        "best_rerank_score": -11.275188446044922
+      },
+      "modes": {},
+      "question": "How do I reverse a linked list in Java?",
+      "answerable": false,
+      "evidence_count": 0
+    }
+  ]
+}
