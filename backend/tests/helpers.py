@@ -70,15 +70,19 @@ LEAVE_POLICY_TEXT = (
 )
 
 
-def upload_text(client, headers, name: str, text: str) -> str:
-    """Upload a TXT document through the real API and return its id (processing runs inline in tests)."""
+def upload_text(client, headers, name: str, text: str, visibility: str = "restricted") -> str:
+    """Upload a TXT document as an ADMINISTRATOR through the real API and return its id (processing runs inline in
+    tests). Documents are admin-only until shared, unless ``visibility="company"``."""
     res = client.post(
-        "/api/documents/upload", headers=headers, files=[("files", (name, io.BytesIO(text.encode()), "text/plain"))]
+        "/api/admin/documents/upload",
+        headers=headers,
+        data={"visibility": visibility},
+        files=[("files", (name, io.BytesIO(text.encode()), "text/plain"))],
     )
     assert res.status_code == 202, res.text
     result = res.json()["results"][0]
     assert result["outcome"] == "accepted", result
-    status = client.get(f"/api/documents/{result['document']['id']}/status", headers=headers).json()["status"]
+    status = client.get(f"/api/admin/documents/{result['document']['id']}/status", headers=headers).json()["status"]
     assert status == "ready", status
     return result["document"]["id"]
 
@@ -91,3 +95,19 @@ EXPENSE_POLICY_TEXT = (
     "A laptop replacement is allowed every four years. Quote reference EXP-4417 on the purchase request "
     "so finance can match the invoice."
 )
+
+
+def user_id(client, headers) -> str:
+    """The id of the signed-in user."""
+    return client.get("/api/auth/me", headers=headers).json()["id"]
+
+
+def grant(client, admin_headers, document_id: str, *, users=(), departments=(), visibility: str = "restricted"):
+    """Set who may read a document (administrator action). ``users`` are user ids."""
+    res = client.post(
+        f"/api/admin/documents/{document_id}/permissions",
+        headers=admin_headers,
+        json={"visibility": visibility, "user_ids": list(users), "departments": list(departments)},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()

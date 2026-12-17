@@ -1,6 +1,6 @@
 """Run the evaluation against a *running* backend and print the measured numbers.
 
-Creates a throw-away user, uploads the four sample documents (``sample_docs/``), starts an evaluation run through
+Creates a throw-away administrator (directly in the database: there is no public way to make one), uploads the four sample documents (``sample_docs/``), starts an evaluation run through
 the API, waits for it and prints retrieval, context and evidence-gate metrics (and, with ``--generation``,
 the model-judged ones). Every figure comes from the API response: this script computes nothing itself.
 
@@ -17,17 +17,18 @@ import argparse
 import json
 import sys
 import time
-import uuid
 from pathlib import Path
 
 import httpx
+
+from app.models.user import Role
+from scripts.smoke_test import login
 
 SAMPLES = Path(__file__).resolve().parents[2] / "sample_docs"
 FILES = {
     "all": ["hr_leave_policy_2023.pdf", "hr_leave_policy_2024.pdf", "hr_leave_policy_2024.docx", "hr_leave_policy_2023.txt"],
     "distinct": ["hr_leave_policy_2023.pdf", "hr_leave_policy_2024.docx"],
 }
-PASSWORD = "a-long-eval-run-password"
 
 
 def pct(value: float | None) -> str:
@@ -44,16 +45,13 @@ def main() -> int:
     args = parser.parse_args()
 
     client = httpx.Client(base_url=f"{args.url}/api", timeout=120)
-    email = f"eval-{uuid.uuid4().hex[:8]}@example.com"
-    client.post("/auth/register", json={"email": email, "password": PASSWORD}).raise_for_status()
-    token = client.post("/auth/login", data={"username": email, "password": PASSWORD}).json()["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = login(client, Role.ADMIN)
 
     names = FILES[args.files]
     files = [("files", (n, (SAMPLES / n).read_bytes())) for n in names]
-    client.post("/documents/upload", headers=headers, files=files).raise_for_status()
+    client.post("/admin/documents/upload", headers=headers, files=files).raise_for_status()
     for _ in range(360):
-        docs = client.get("/documents", headers=headers).json()["items"]
+        docs = client.get("/admin/documents", headers=headers).json()["items"]
         if all(d["status"] in ("ready", "failed") for d in docs):
             break
         time.sleep(0.5)

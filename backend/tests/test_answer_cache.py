@@ -12,7 +12,7 @@ from app.schemas.chat import ChatResponse, ChatRetrievalInfo
 from app.services.answer_cache import AnswerCache, cache_key, normalise_question
 from app.services.ingestion_service import process_document
 from tests.fakes import FailingLLM
-from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, upload_text
+from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, grant, upload_text, user_id
 
 Q = "How many days of annual leave do employees get?"
 
@@ -69,24 +69,34 @@ class TestCaching:
 
 
 class TestIsolation:
-    def test_one_users_cached_answer_is_never_served_to_another(self, client, alice, bob, leave, cached, llm):
-        alice_answer = ask(client, alice).json()
-        bob_doc = upload_text(client, bob, "leave.txt", LEAVE_POLICY_TEXT)  # identical text, different owner
-        bob_answer = ask(client, bob).json()
+    def test_an_answer_cached_for_one_employee_is_never_served_to_one_without_access(
+        self, client, alice, bob, make_user, leave, cached, llm
+    ):
+        grant(client, alice, leave, users=[user_id(client, bob)])
+        first = ask(client, bob).json()
+        assert first["sources"] and first["sources"][0]["document_id"] == leave and len(llm.calls) == 1
 
-        assert bob_answer["cached"] is False and len(llm.calls) == 2
-        assert {s["document_id"] for s in bob_answer["sources"]} == {bob_doc}
-        assert leave not in {s["document_id"] for s in bob_answer["sources"]}
-        assert alice_answer["sources"][0]["document_id"] == leave
+        carol = make_user("carol@example.com")  # an employee with NO access to the document
+        refused = ask(client, carol).json()
+        assert refused["cached"] is False
+        assert refused["sources"] == [] and refused["sufficient_evidence"] is False
+        assert len(llm.calls) == 1  # no model call: nothing readable was retrieved, and nothing came from the cache
 
-        assert ask(client, bob).json()["cached"] is True  # and bob's own repeat does hit
-        assert ask(client, alice).json()["sources"][0]["document_id"] == leave
+        assert ask(client, bob).json()["cached"] is True  # bob's own repeat still hits
 
-    def test_the_cache_does_not_bypass_ownership_checks(self, client, alice, bob, leave, cached):
+    def test_revoking_access_ends_cached_answers(self, client, alice, bob, leave, cached, llm):
+        grant(client, alice, leave, users=[user_id(client, bob)])
+        ask(client, bob)
+        assert ask(client, bob).json()["cached"] is True
+        grant(client, alice, leave, users=[])  # access withdrawn
+        after = ask(client, bob).json()
+        assert after["cached"] is False and after["sources"] == []
+        assert len(llm.calls) == 1
+
+    def test_the_cache_does_not_bypass_permission_checks(self, client, alice, bob, leave, cached):
         ask(client, alice, document_ids=[leave])
         res = ask(client, bob, document_ids=[leave])  # the key would differ, but the check must come first anyway
         assert res.status_code == 404
-
     def test_requires_login(self, client, leave, cached):
         assert client.post("/api/chat", json={"question": Q}).status_code == 401
 
@@ -102,13 +112,13 @@ class TestInvalidation:
         other = upload_text(client, alice, "expenses.txt", EXPENSE_POLICY_TEXT)
         ask(client, alice)
         assert len(cached) == 1
-        assert client.delete(f"/api/documents/{other}", headers=alice).status_code == 204
+        assert client.delete(f"/api/admin/documents/{other}", headers=alice).status_code == 204
         assert len(cached) == 0  # text is gone from memory immediately, not after the TTL
         assert ask(client, alice).json()["cached"] is False
 
     def test_a_deleted_document_is_never_cited_from_the_cache(self, client, alice, leave, cached, llm):
         ask(client, alice)
-        assert client.delete(f"/api/documents/{leave}", headers=alice).status_code == 204
+        assert client.delete(f"/api/admin/documents/{leave}", headers=alice).status_code == 204
         after = ask(client, alice).json()
         assert after["cached"] is False and after["sources"] == []
 
@@ -118,15 +128,12 @@ class TestInvalidation:
         assert ask(client, alice).json()["cached"] is False
         assert len(llm.calls) == 2
 
-    def test_another_users_activity_does_not_invalidate_my_entries(self, client, alice, bob, leave, cached, llm):
-        ask(client, alice)
-        upload_text(client, bob, "bobs.txt", EXPENSE_POLICY_TEXT)
-        assert ask(client, alice).json()["cached"] is True  # bob's upload is not in alice's scope
-        bob_doc = client.get("/api/documents", headers=bob).json()["items"][0]["id"]
-        assert client.delete(f"/api/documents/{bob_doc}", headers=bob).status_code == 204
-        assert ask(client, alice).json()["cached"] is True  # and neither is bob's delete (it purges only bob's entries)
+    def test_a_document_outside_my_scope_does_not_invalidate_my_entries(self, client, alice, bob, leave, cached, llm):
+        grant(client, alice, leave, users=[user_id(client, bob)])
+        ask(client, bob)
+        upload_text(client, alice, "private.txt", EXPENSE_POLICY_TEXT)  # restricted: bob cannot read it
+        assert ask(client, bob).json()["cached"] is True
         assert len(llm.calls) == 1
-
     def test_a_different_scope_or_top_k_is_a_miss(self, client, alice, leave, cached, llm):
         other = upload_text(client, alice, "expenses.txt", EXPENSE_POLICY_TEXT)
         ask(client, alice)

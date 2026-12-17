@@ -1,10 +1,13 @@
 """End-to-end smoke test against a *running* backend (real PostgreSQL, real files).
 
-Registers a throw-away user, uploads the sample documents, waits for background processing,
-prints how each was chunked, verifies the vectors in the real Qdrant (counts, semantic search,
-owner isolation), then checks duplicate detection, per-user isolation and deletion.
+Creates a throw-away ADMINISTRATOR (directly in the database, like ``scripts.create_admin``) and a throw-away
+EMPLOYEE (through public registration), uploads the sample documents as the administrator, waits for background
+processing, prints how each was chunked, verifies the vectors in the real Qdrant (counts, semantic search), then
+checks duplicate detection, that an employee with no grants can reach nothing, sharing, and deletion.
 
-It needs the same .env as the backend (it talks to Qdrant and loads the embedding model itself).
+It needs the same .env as the backend (it talks to Postgres and Qdrant and loads the embedding model itself) and
+an otherwise EMPTY library: documents are de-duplicated across the workspace, so files that are already uploaded
+would be reported as duplicates.
 
 Run (backend must be up):  python -m scripts.smoke_test [http://127.0.0.1:8000]
 """
@@ -18,6 +21,10 @@ from pathlib import Path
 
 import httpx
 
+from app.core.workspace import WORKSPACE_ID
+from app.database.postgres import get_session_factory
+from app.models.user import Role
+from app.services import user_service
 from app.services.embedding_service import get_embedder
 from app.services.vector_store_service import get_vector_store
 
@@ -26,9 +33,15 @@ NAMES = ["hr_leave_policy_2023.pdf", "hr_leave_policy_2024.pdf", "hr_leave_polic
 PASSWORD = "a-long-smoke-test-password"
 
 
-def login(client: httpx.Client) -> dict[str, str]:
+def login(client: httpx.Client, role: Role = Role.EMPLOYEE) -> dict[str, str]:
     email = f"smoke-{uuid.uuid4().hex[:8]}@example.com"
-    client.post("/auth/register", json={"email": email, "password": PASSWORD}).raise_for_status()
+    if role is Role.ADMIN:  # there is no public way to make an administrator: go through the database
+        with get_session_factory()() as db:
+            user_service.create_user(db, email, PASSWORD, name="Smoke Admin", role=Role.ADMIN)
+    else:
+        client.post(
+            "/auth/register", json={"name": "Smoke Employee", "email": email, "password": PASSWORD}
+        ).raise_for_status()
     token = client.post("/auth/login", data={"username": email, "password": PASSWORD}).json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
@@ -42,12 +55,12 @@ def main(base: str) -> int:
             failures.append(label)
 
     client = httpx.Client(base_url=f"{base}/api", timeout=60)
-    me = login(client)
-    other = login(client)
+    me = login(client, Role.ADMIN)  # the administrator who uploads
+    other = login(client)  # an employee who has been granted nothing
 
     print("Uploading sample documents...")
     files = [("files", (n, (SAMPLES / n).read_bytes())) for n in NAMES]
-    res = client.post("/documents/upload", headers=me, files=files)
+    res = client.post("/admin/documents/upload", headers=me, files=files)
     check("upload returns 202", res.status_code == 202)
     results = res.json()["results"]
     check("all four files accepted", [r["outcome"] for r in results] == ["accepted"] * 4)
@@ -56,7 +69,7 @@ def main(base: str) -> int:
     print("Waiting for background processing...")
     docs = []
     for _ in range(360):  # up to ~3 min: the first run also loads the embedding model
-        docs = client.get("/documents", headers=me).json()["items"]
+        docs = client.get("/admin/documents", headers=me).json()["items"]
         if all(d["status"] in ("ready", "failed") for d in docs):
             break
         time.sleep(0.5)
@@ -65,7 +78,7 @@ def main(base: str) -> int:
     check("every document reached 'ready'", all(d["status"] == "ready" for d in docs))
 
     pdf_id = ids["hr_leave_policy_2024.pdf"]
-    chunks = client.get(f"/documents/{pdf_id}/chunks", headers=me).json()["items"]
+    chunks = client.get(f"/admin/documents/{pdf_id}/chunks", headers=me).json()["items"]
     print("Chunks of hr_leave_policy_2024.pdf:")
     for c in chunks:
         print(f"    #{c['chunk_index']} pages {c['page_start']}-{c['page_end']} len={len(c['text']):4} section={c['extra']['section']!r}")
@@ -77,10 +90,12 @@ def main(base: str) -> int:
     # ---- Phase 3: vectors in the real Qdrant, searched with the real embedding model
     print("Verifying vectors in Qdrant...")
     store, embedder = get_vector_store(), get_embedder()
-    my_id = uuid.UUID(client.get("/auth/me", headers=me).json()["id"])
-    other_id = uuid.UUID(client.get("/auth/me", headers=other).json()["id"])
+    my_id = WORKSPACE_ID  # every document is indexed under the workspace key; access is decided per request
     expected = sum(d["chunk_count"] for d in docs)
-    check(f"Qdrant holds one vector per chunk ({expected})", store.count(my_id) == expected)
+    check(
+        f"Qdrant holds one vector per chunk ({expected})",
+        sum(store.count(my_id, uuid.UUID(i)) for i in ids.values()) == expected,
+    )
 
     pdf_uuid = uuid.UUID(pdf_id)
     query = embedder.embed_query("How many vacation days do employees get each year?")
@@ -92,7 +107,6 @@ def main(base: str) -> int:
     # best one is the job of BM25 fusion and the cross-encoder reranker (Phases 4-5).
     check("answer chunk (24 days) is in the top-2 semantic candidates", any("24 days" in h.payload["text"] for h in hits))
     check("hit carries citation metadata", hits[0].payload["document_name"] == "hr_leave_policy_2024.pdf")
-    check("other user's search finds nothing of mine", store.search(query, other_id, limit=5) == [])
     check("selecting no documents returns nothing", store.search(query, my_id, limit=5, document_ids=[]) == [])
 
     # ---- Phase 4: the search endpoint, semantic vs keyword, on the live stack
@@ -146,14 +160,14 @@ def main(base: str) -> int:
     exact = show("26 weeks maternity")
     check("keyword search pins the exact number", "26 weeks" in exact["keyword"][0]["text"])
     show("sick leave medical certificate")
-    check("semantic results are only my documents", {r["document_id"] for r in synonym["semantic"]} <= set(ids.values()))
+    check("semantic results are only the uploaded documents", {r["document_id"] for r in synonym["semantic"]} <= set(ids.values()))
     check("search filter by one document works", {r["document_id"] for r in run_search(me, "annual leave", "keyword", document_ids=[pdf_id]).json()["results"]} == {pdf_id})
     hyb = run_search(me, "annual leave", "hybrid", top_k=3).json()
     check("hybrid reports that the cross-encoder ran", hyb["retrieval"]["reranked"] is True and hyb["retrieval"]["score_type"] == "cross_encoder")
     check("hybrid with rerank=false is plain RRF", run_search(me, "annual leave", "hybrid", rerank=False).json()["retrieval"]["score_type"] == "rrf")
     print(f"    hybrid timings: {hyb['retrieval']['timings']}  candidates: {hyb['retrieval']['candidates']}")
     for mode in ("semantic", "keyword", "hybrid"):
-        check(f"other user finds nothing ({mode})", run_search(other, "annual leave", mode).json()["results"] == [])
+        check(f"employee without grants finds nothing ({mode})", run_search(other, "annual leave", mode).json()["results"] == [])
         check(f"foreign document id in a filter is 404 ({mode})", run_search(other, "annual leave", mode, document_ids=[pdf_id]).status_code == 404)
     check("search without a token is 401", client.post("/search", json={"query": "leave"}).status_code == 401)
 
@@ -171,7 +185,7 @@ def main(base: str) -> int:
           and refusal.json()["sources"] == [])
     print(f"    refused with top rerank score {refusal.json()['retrieval']['top_rerank_score']:.2f} "
           f"(threshold {refusal.json()['retrieval']['min_rerank_score']})")
-    check("other user asking about my documents gets no_evidence",
+    check("employee without grants asking about the documents gets no_evidence",
           chat(other, "How many days of annual leave do employees get?").json()["insufficient_reason"] == "no_evidence")
     check("foreign document id in a chat filter is 404", chat(other, "annual leave", document_ids=[pdf_id]).status_code == 404)
     check("chat without a token is 401", client.post("/chat", json={"question": "leave"}).status_code == 401)
@@ -184,7 +198,7 @@ def main(base: str) -> int:
         print(f"    answer: {body['answer']!r}  ({body['generation']['provider']}/{body['generation']['model']}, {body['generation']['llm_ms']} ms)")
         check("answer cites at least one supplied source",
               body["sufficient_evidence"] and any(s["cited"] for s in body["sources"]))
-        check("cited sources are my documents", {s["document_id"] for s in body["sources"]} <= set(ids.values()))
+        check("cited sources are the uploaded documents", {s["document_id"] for s in body["sources"]} <= set(ids.values()))
 
     # ---- Phase 7: conversations, follow-ups, streaming and comparison.
     print("Conversations, streaming and comparison...")
@@ -232,15 +246,31 @@ def main(base: str) -> int:
     check("comparing on an unrelated topic is refused without a model call",
           unrelated.status_code == 200 and unrelated.json()["sufficient_evidence"] is False and unrelated.json()["generation"] is None)
 
-    dup = client.post("/documents/upload", headers=me, files=[("files", ("copy.pdf", (SAMPLES / NAMES[1]).read_bytes()))])
+    dup = client.post("/admin/documents/upload", headers=me, files=[("files", ("copy.pdf", (SAMPLES / NAMES[1]).read_bytes()))])
     check("duplicate content detected", dup.json()["results"][0]["outcome"] == "duplicate")
 
-    check("other user sees no documents", client.get("/documents", headers=other).json()["total"] == 0)
-    check("other user gets 404 for my document", client.get(f"/documents/{pdf_id}", headers=other).status_code == 404)
-    check("other user cannot delete it", client.delete(f"/documents/{pdf_id}", headers=other).status_code == 404)
-    check("anonymous request gets 401", client.get("/documents").status_code == 401)
+    check("employee sees no documents", client.get("/employee/documents", headers=other).json()["total"] == 0)
+    check("employee gets 404 for an unshared document", client.get(f"/employee/documents/{pdf_id}", headers=other).status_code == 404)
+    check("employee cannot reach the admin API (403)", client.get(f"/admin/documents/{pdf_id}", headers=other).status_code == 403)
+    check("employee cannot delete it (403)", client.delete(f"/admin/documents/{pdf_id}", headers=other).status_code == 403)
+    check("anonymous request gets 401", client.get("/admin/documents").status_code == 401)
+    employee_id = client.get("/auth/me", headers=other).json()["id"]
+    shared = client.post(
+        f"/admin/documents/{pdf_id}/permissions", headers=me,
+        json={"visibility": "restricted", "user_ids": [employee_id], "departments": []},
+    )
+    check("administrator can share one document with the employee", shared.status_code == 200)
+    check("employee now sees exactly that document",
+          [d["id"] for d in client.get("/employee/documents", headers=other).json()["items"]] == [pdf_id])
+    shared_search = run_search(other, "annual leave", "hybrid")
+    check("employee search is limited to the shared document",
+          {r["document_id"] for r in shared_search.json()["results"]} <= {pdf_id})
+    client.post(
+        f"/admin/documents/{pdf_id}/permissions", headers=me,
+        json={"visibility": "restricted", "user_ids": [], "departments": []},
+    )
 
-    check("owner can delete (204)", client.delete(f"/documents/{pdf_id}", headers=me).status_code == 204)
+    check("administrator can delete (204)", client.delete(f"/admin/documents/{pdf_id}", headers=me).status_code == 204)
     check("deleting removed that document's vectors", store.count(my_id, pdf_uuid) == 0)
     if answered_turns:
         history = client.get(f"/conversations/{cid}", headers=me).json()["messages"]
@@ -250,12 +280,13 @@ def main(base: str) -> int:
         print(f"    {len(deleted)} saved source(s) from the deleted document were scrubbed")
     check("owner can delete the conversation", client.delete(f"/conversations/{cid}", headers=me).status_code == 204)
     pdf_chunks = next(d["chunk_count"] for d in docs if d["id"] == pdf_id)
-    check("other documents' vectors are untouched", store.count(my_id) == expected - pdf_chunks)
-    check("deleted document is gone (404)", client.get(f"/documents/{pdf_id}", headers=me).status_code == 404)
+    check("other documents' vectors are untouched",
+          sum(store.count(my_id, uuid.UUID(i)) for i in ids.values()) == expected - pdf_chunks)
+    check("deleted document is gone (404)", client.get(f"/admin/documents/{pdf_id}", headers=me).status_code == 404)
 
-    for doc_id in ids.values():  # tidy up the throw-away user's data (also removes their vectors)
-        client.delete(f"/documents/{doc_id}", headers=me)
-    check("cleanup left no vectors behind", store.count(my_id) == 0)
+    for doc_id in ids.values():  # tidy up the uploaded documents (also removes their vectors)
+        client.delete(f"/admin/documents/{doc_id}", headers=me)
+    check("cleanup left no vectors behind", sum(store.count(my_id, uuid.UUID(i)) for i in ids.values()) == 0)
 
     print("\nSMOKE TEST", "FAILED" if failures else "PASSED")
     return 1 if failures else 0

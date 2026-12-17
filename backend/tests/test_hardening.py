@@ -132,7 +132,7 @@ class TestLoginLimit:
     def test_registration_has_its_own_limit(self, client, settings):
         with_settings(client, settings, rate_limit_register_per_minute=2)
         codes = [
-            client.post("/api/auth/register", json={"email": f"user{i}@example.com", "password": "correct horse battery"}).status_code
+            client.post("/api/auth/register", json={"name": "User", "email": f"user{i}@example.com", "password": "correct horse battery"}).status_code
             for i in range(3)
         ]
         assert codes == [201, 201, 429]
@@ -185,7 +185,7 @@ class TestModelEndpointLimit:
 
     def test_reading_endpoints_are_not_limited(self, client, alice, setup):
         for _ in range(5):
-            assert client.get("/api/documents", headers=alice).status_code == 200
+            assert client.get("/api/admin/documents", headers=alice).status_code == 200
 
 
 # ----------------------------------------------------------------------------- headers
@@ -200,14 +200,14 @@ API_EXPECTED = {
 
 class TestSecurityHeaders:
     def test_every_api_response_carries_them(self, client, alice):
-        for res in (client.get("/api/health"), client.get("/api/documents", headers=alice)):
+        for res in (client.get("/api/health"), client.get("/api/admin/documents", headers=alice)):
             for name, value in API_EXPECTED.items():
                 assert res.headers[name] == value, (res.url, name)
             assert res.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
             assert "camera=()" in res.headers["permissions-policy"]
 
     def test_error_responses_carry_them_too(self, client):
-        for res in (client.get("/api/documents"), client.get("/api/nope"), client.post("/api/auth/register", json={})):
+        for res in (client.get("/api/admin/documents"), client.get("/api/nope"), client.post("/api/auth/register", json={})):
             assert res.status_code in (401, 404, 422)
             assert res.headers["x-content-type-options"] == "nosniff" and res.headers["cache-control"] == "no-store"
 

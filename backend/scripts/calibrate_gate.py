@@ -2,7 +2,7 @@
 
 The evidence gate refuses to call the language model when the best chunk scores below
 ``MIN_RERANK_SCORE``. That threshold has to come from data, not intuition. This script produces the
-data: it uploads the sample documents as a throw-away user, asks a fixed set of questions through
+data: it uploads the sample documents as a throw-away administrator, asks a fixed set of questions through
 ``POST /api/search`` (hybrid + cross-encoder; no language model or API key needed) and prints the top
 score of each, then how well one threshold separates the two groups.
 
@@ -20,6 +20,7 @@ from pathlib import Path
 
 import httpx
 
+from app.models.user import Role
 from scripts.smoke_test import NAMES, SAMPLES, login
 
 # (question, text that the top-ranked chunk must contain for the question to count as answered)
@@ -65,14 +66,14 @@ def top_score(client: httpx.Client, headers: dict[str, str], question: str) -> t
 
 def main(base: str) -> int:
     client = httpx.Client(base_url=f"{base}/api", timeout=120)
-    headers = login(client)
+    headers = login(client, Role.ADMIN)  # a throw-away administrator, created in the database
     ids = []
     try:
         files = [("files", (n, (SAMPLES / n).read_bytes())) for n in NAMES]
-        for r in client.post("/documents/upload", headers=headers, files=files).json()["results"]:
+        for r in client.post("/admin/documents/upload", headers=headers, files=files).json()["results"]:
             ids.append(r["document"]["id"])
         for _ in range(360):
-            docs = client.get("/documents", headers=headers).json()["items"]
+            docs = client.get("/admin/documents", headers=headers).json()["items"]
             if all(d["status"] in ("ready", "failed") for d in docs):
                 break
             time.sleep(0.5)
@@ -108,7 +109,7 @@ def main(base: str) -> int:
         return 0
     finally:
         for doc_id in ids:
-            client.delete(f"/documents/{doc_id}", headers=headers)
+            client.delete(f"/admin/documents/{doc_id}", headers=headers)
 
 
 if __name__ == "__main__":

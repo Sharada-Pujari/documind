@@ -11,12 +11,13 @@ from app.models.document import Chunk, Document
 from app.services.ingestion_service import process_document
 from app.services.vector_store_service import VectorStoreError
 from tests.fakes import ExplodingEmbedder
+from app.core.workspace import WORKSPACE_ID
 from tests.helpers import LEAVE_POLICY_TEXT
 
 
 def upload_one(client, headers, name, data):
     res = client.post(
-        "/api/documents/upload", headers=headers, files=[("files", (name, io.BytesIO(data), "application/octet-stream"))]
+        "/api/admin/documents/upload", headers=headers, files=[("files", (name, io.BytesIO(data), "application/octet-stream"))]
     )
     assert res.status_code == 202, res.text
     return res.json()["results"][0]["document"]["id"]
@@ -69,13 +70,18 @@ def test_exactly_the_chunk_texts_are_embedded_in_one_batch(client, alice, sessio
     assert embedder.document_calls == [stored]  # one batched call; no filename or metadata mixed in
 
 
-def test_each_users_vectors_are_isolated(client, alice, bob, session_factory, vector_store):
-    a_doc = upload_one(client, alice, "a.txt", b"Alice private text about leave.")
-    b_doc = upload_one(client, bob, "b.txt", b"Bob private text about leave.")
-    a_owner, b_owner = owner_of(session_factory, a_doc), owner_of(session_factory, b_doc)
+def test_vectors_share_the_workspace_key_and_are_separated_by_document_id(client, alice, session_factory, vector_store):
+    a_doc = upload_one(client, alice, "a.txt", b"Finance text about leave.")
+    b_doc = upload_one(client, alice, "b.txt", b"Technical text about leave.")
+    owner = owner_of(session_factory, a_doc)
+    assert owner == owner_of(session_factory, b_doc) == WORKSPACE_ID
 
-    assert {h.payload["document_id"] for h in vector_store.search([1.0] + [0.0] * 127, a_owner, 50)} == {a_doc}
-    assert {h.payload["document_id"] for h in vector_store.search([1.0] + [0.0] * 127, b_owner, 50)} == {b_doc}
+    query = [1.0] + [0.0] * 127
+    assert {h.payload["document_id"] for h in vector_store.search(query, owner, 50)} == {a_doc, b_doc}
+    # the per-document filter that permissions are turned into:
+    assert {h.payload["document_id"] for h in vector_store.search(query, owner, 50, [uuid.UUID(a_doc)])} == {a_doc}
+    assert vector_store.search(query, owner, 50, []) == []  # "may read nothing" returns nothing
+    assert vector_store.search(query, uuid.uuid4(), 50) == []  # a different workspace key matches nothing
 
 
 def test_delete_removes_vectors_but_leaves_other_documents(client, alice, session_factory, vector_store):
@@ -83,17 +89,17 @@ def test_delete_removes_vectors_but_leaves_other_documents(client, alice, sessio
     drop = upload_one(client, alice, "drop.txt", b"Drop this document about expenses.")
     owner = owner_of(session_factory, keep)
 
-    assert client.delete(f"/api/documents/{drop}", headers=alice).status_code == 204
+    assert client.delete(f"/api/admin/documents/{drop}", headers=alice).status_code == 204
 
     assert vector_store.count(owner, uuid.UUID(drop)) == 0
     assert vector_store.count(owner, uuid.UUID(keep)) >= 1
 
 
-def test_deleting_someone_elses_document_leaves_vectors_untouched(client, alice, bob, session_factory, vector_store):
+def test_an_employee_cannot_delete_documents_or_their_vectors(client, alice, bob, session_factory, vector_store):
     doc = upload_one(client, alice, "a.txt", b"Alice's text about leave policy.")
     owner = owner_of(session_factory, doc)
     before = vector_store.count(owner, uuid.UUID(doc))
-    assert client.delete(f"/api/documents/{doc}", headers=bob).status_code == 404
+    assert client.delete(f"/api/admin/documents/{doc}", headers=bob).status_code == 403
     assert vector_store.count(owner, uuid.UUID(doc)) == before > 0
 
 
@@ -106,10 +112,10 @@ def test_delete_is_refused_and_nothing_changes_when_the_vector_store_is_down(
         raise VectorStoreError("down")
 
     monkeypatch.setattr(vector_store, "delete_document", boom)
-    res = client.delete(f"/api/documents/{doc}", headers=alice)
+    res = client.delete(f"/api/admin/documents/{doc}", headers=alice)
 
     assert res.status_code == 503
-    assert client.get(f"/api/documents/{doc}", headers=alice).status_code == 200  # still there: retry is possible
+    assert client.get(f"/api/admin/documents/{doc}", headers=alice).status_code == 200  # still there: retry is possible
     with session_factory() as db:
         assert db.scalars(select(Chunk)).first() is not None
 
@@ -124,7 +130,7 @@ def test_vector_store_failure_marks_failed_and_leaves_no_rows_or_vectors(
     monkeypatch.setattr(vector_store, "upsert", boom)
     doc = upload_one(client, alice, "policy.txt", LEAVE_POLICY_TEXT.encode())
 
-    status = client.get(f"/api/documents/{doc}/status", headers=alice).json()
+    status = client.get(f"/api/admin/documents/{doc}/status", headers=alice).json()
     assert status["status"] == "failed"
     assert "vector store" in status["error_message"]
     assert status["chunk_count"] == 0
@@ -145,7 +151,7 @@ def test_partial_vectors_are_cleaned_up_when_the_final_commit_fails(
 
     vector_store.upsert = upsert_then_fail  # type: ignore[method-assign]
     doc = upload_one(client, alice, "policy.txt", LEAVE_POLICY_TEXT.encode())
-    assert client.get(f"/api/documents/{doc}/status", headers=alice).json()["status"] == "failed"
+    assert client.get(f"/api/admin/documents/{doc}/status", headers=alice).json()["status"] == "failed"
     assert vector_store.count(owner_of(session_factory, doc), uuid.UUID(doc)) == 0
 
 
@@ -155,7 +161,7 @@ def test_embedding_failure_marks_document_failed(settings, session_factory, vect
     # Re-process the same document with an embedder that crashes.
     process_document(uuid.UUID(doc), session_factory, settings, ExplodingEmbedder(), vector_store)
 
-    status = client.get(f"/api/documents/{doc}/status", headers=alice).json()
+    status = client.get(f"/api/admin/documents/{doc}/status", headers=alice).json()
     assert status["status"] == "failed"
     assert status["error_message"] == "The embedding model could not be run."
     assert "secret detail" not in str(status)  # raw exception text never reaches the user

@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.models.document import Chunk, Document
+from app.models.user import Role
 from tests.conftest import register_and_login
 from tests.helpers import LEAVE_POLICY_TEXT, make_docx, make_pdf
 
@@ -13,7 +14,7 @@ from tests.helpers import LEAVE_POLICY_TEXT, make_docx, make_pdf
 def upload(client, headers, *files):
     """files: (filename, bytes) tuples."""
     payload = [("files", (name, io.BytesIO(data), "application/octet-stream")) for name, data in files]
-    return client.post("/api/documents/upload", headers=headers, files=payload)
+    return client.post("/api/admin/documents/upload", headers=headers, files=payload)
 
 
 def upload_one(client, headers, name, data):
@@ -29,7 +30,7 @@ def test_txt_upload_is_processed_in_the_background(client, alice):
     doc_id = result["document"]["id"]
     assert result["document"]["status"] == "pending"  # response is returned before processing
 
-    status = client.get(f"/api/documents/{doc_id}/status", headers=alice).json()
+    status = client.get(f"/api/admin/documents/{doc_id}/status", headers=alice).json()
     assert status["status"] == "ready"
     assert status["chunk_count"] >= 2
     assert status["error_message"] is None
@@ -48,12 +49,12 @@ def test_pdf_upload_keeps_real_page_numbers(client, alice):
     )
     doc_id = upload_one(client, alice, "leave.pdf", pdf)["document"]["id"]
 
-    doc = client.get(f"/api/documents/{doc_id}", headers=alice).json()
+    doc = client.get(f"/api/admin/documents/{doc_id}", headers=alice).json()
     assert doc["status"] == "ready"
     assert doc["page_count"] == 3
     assert doc["page_basis"] == "native"
 
-    chunks = client.get(f"/api/documents/{doc_id}/chunks", headers=alice).json()["items"]
+    chunks = client.get(f"/api/admin/documents/{doc_id}/chunks", headers=alice).json()["items"]
     all_text = " ".join(c["text"] for c in chunks)
     assert "24 days" in all_text and "26 weeks" in all_text
     assert "Acme Corp HR Policy" not in all_text  # running header stripped
@@ -86,7 +87,7 @@ def test_chunks_carry_required_metadata(client, alice, session_factory):
 def test_docx_upload(client, alice):
     data = make_docx(["1. Annual Leave", "Employees receive 24 days of leave per year."])
     doc_id = upload_one(client, alice, "policy.docx", data)["document"]["id"]
-    doc = client.get(f"/api/documents/{doc_id}", headers=alice).json()
+    doc = client.get(f"/api/admin/documents/{doc_id}", headers=alice).json()
     assert doc["status"] == "ready"
     assert doc["file_type"] == "docx"
 
@@ -95,7 +96,7 @@ def test_multiple_files_in_one_request(client, alice):
     res = upload(client, alice, ("a.txt", b"Alpha document text."), ("b.txt", b"Bravo document text."))
     results = res.json()["results"]
     assert [r["outcome"] for r in results] == ["accepted", "accepted"]
-    assert client.get("/api/documents", headers=alice).json()["total"] == 2
+    assert client.get("/api/admin/documents", headers=alice).json()["total"] == 2
 
 
 # ----------------------------------------------------------------- duplicates
@@ -104,14 +105,20 @@ def test_duplicate_upload_is_detected_by_content_hash(client, alice):
     second = upload_one(client, alice, "renamed-copy.txt", LEAVE_POLICY_TEXT.encode())  # same bytes, new name
     assert second["outcome"] == "duplicate"
     assert second["document"]["id"] == first["document"]["id"]
-    assert client.get("/api/documents", headers=alice).json()["total"] == 1
+    assert client.get("/api/admin/documents", headers=alice).json()["total"] == 1
 
 
-def test_same_file_for_two_users_creates_two_independent_documents(client, alice, bob):
-    a = upload_one(client, alice, "shared.txt", b"Identical content for both users.")
-    b = upload_one(client, bob, "shared.txt", b"Identical content for both users.")
-    assert a["outcome"] == b["outcome"] == "accepted"
-    assert a["document"]["id"] != b["document"]["id"]
+def test_the_same_file_uploaded_by_two_admins_is_one_document(client, alice, make_user):
+    other_admin = make_user("second-admin@example.com", Role.ADMIN)
+    a = upload_one(client, alice, "shared.txt", b"Identical content for both admins.")
+    b = upload_one(client, other_admin, "shared.txt", b"Identical content for both admins.")
+    assert a["outcome"] == "accepted" and b["outcome"] == "duplicate"
+    assert a["document"]["id"] == b["document"]["id"]  # one copy per file in the company library
+
+
+def test_the_uploader_is_recorded(client, alice):
+    doc = upload_one(client, alice, "a.txt", b"Who uploaded me?")["document"]
+    assert doc["uploaded_by_name"] == "alice"
 
 
 # ----------------------------------------------------------------- validation
@@ -170,7 +177,7 @@ def test_path_traversal_filename_cannot_escape_the_upload_dir(client, alice, set
 def test_scanned_pdf_ends_in_failed_status_with_a_helpful_message(client, alice):
     blank_pdf = make_pdf(["", ""])  # pages with no text layer, like a scan
     doc_id = upload_one(client, alice, "scan.pdf", blank_pdf)["document"]["id"]
-    status = client.get(f"/api/documents/{doc_id}/status", headers=alice).json()
+    status = client.get(f"/api/admin/documents/{doc_id}/status", headers=alice).json()
     assert status["status"] == "failed"
     assert "No extractable text" in status["error_message"]
     assert status["chunk_count"] == 0
@@ -178,42 +185,43 @@ def test_scanned_pdf_ends_in_failed_status_with_a_helpful_message(client, alice)
 
 def test_password_protected_pdf_fails_cleanly(client, alice):
     doc_id = upload_one(client, alice, "locked.pdf", make_pdf(["secret"], password="pw12345"))["document"]["id"]
-    status = client.get(f"/api/documents/{doc_id}/status", headers=alice).json()
+    status = client.get(f"/api/admin/documents/{doc_id}/status", headers=alice).json()
     assert status["status"] == "failed"
     assert "password" in status["error_message"]
 
 
 # --------------------------------------------------------- authorisation
 def test_unauthenticated_requests_are_refused(client):
-    assert client.get("/api/documents").status_code == 401
-    assert client.post("/api/documents/upload", files=[("files", ("a.txt", b"x", "text/plain"))]).status_code == 401
+    assert client.get("/api/admin/documents").status_code == 401
+    assert client.post("/api/admin/documents/upload", files=[("files", ("a.txt", b"x", "text/plain"))]).status_code == 401
 
 
-def test_users_only_see_their_own_documents(client, alice, bob):
-    upload_one(client, alice, "alice.txt", b"Alice's private notes.")
-    upload_one(client, bob, "bob.txt", b"Bob's private notes.")
+def test_every_admin_document_endpoint_refuses_employees(client, alice, bob):
+    doc_id = upload_one(client, alice, "alice.txt", b"Company-confidential notes.")["document"]["id"]
+    files = [("files", ("b.txt", b"employees cannot upload", "text/plain"))]
+    calls = [
+        client.get("/api/admin/documents", headers=bob),
+        client.post("/api/admin/documents/upload", headers=bob, files=files),
+        client.get(f"/api/admin/documents/{doc_id}", headers=bob),
+        client.get(f"/api/admin/documents/{doc_id}/status", headers=bob),
+        client.get(f"/api/admin/documents/{doc_id}/chunks", headers=bob),
+        client.post(f"/api/admin/documents/{doc_id}/reprocess", headers=bob),
+        client.delete(f"/api/admin/documents/{doc_id}", headers=bob),
+        client.get(f"/api/admin/documents/{doc_id}/permissions", headers=bob),
+        client.post(f"/api/admin/documents/{doc_id}/permissions", headers=bob, json={"visibility": "company"}),
+    ]
+    assert [c.status_code for c in calls] == [403] * len(calls)
+    assert [d["filename"] for d in client.get("/api/admin/documents", headers=alice).json()["items"]] == ["alice.txt"]
 
-    alice_docs = client.get("/api/documents", headers=alice).json()
-    bob_docs = client.get("/api/documents", headers=bob).json()
-    assert [d["filename"] for d in alice_docs["items"]] == ["alice.txt"]
-    assert [d["filename"] for d in bob_docs["items"]] == ["bob.txt"]
 
-
-def test_other_users_document_is_indistinguishable_from_missing(client, alice, bob):
-    doc_id = upload_one(client, alice, "alice.txt", b"Alice's private notes.")["document"]["id"]
+def test_a_document_an_employee_cannot_read_is_indistinguishable_from_a_missing_one(client, alice, bob):
+    doc_id = upload_one(client, alice, "alice.txt", b"Restricted notes.")["document"]["id"]
     missing = "00000000-0000-0000-0000-000000000000"
-
-    for path in ("", "/status", "/chunks"):
-        forbidden = client.get(f"/api/documents/{doc_id}{path}", headers=bob)
-        absent = client.get(f"/api/documents/{missing}{path}", headers=bob)
-        assert forbidden.status_code == absent.status_code == 404
-        assert forbidden.json() == absent.json()  # same body: existence is not leaked
-
-
-def test_user_cannot_delete_another_users_document(client, alice, bob):
-    doc_id = upload_one(client, alice, "alice.txt", b"Alice's private notes.")["document"]["id"]
-    assert client.delete(f"/api/documents/{doc_id}", headers=bob).status_code == 404
-    assert client.get(f"/api/documents/{doc_id}", headers=alice).status_code == 200
+    forbidden = client.get(f"/api/employee/documents/{doc_id}", headers=bob)
+    absent = client.get(f"/api/employee/documents/{missing}", headers=bob)
+    assert forbidden.status_code == absent.status_code == 404
+    assert forbidden.json() == absent.json()  # same body: existence is not leaked
+    assert client.get("/api/employee/documents", headers=bob).json() == {"items": [], "total": 0}
 
 
 # --------------------------------------------------------------- deletion
@@ -224,9 +232,9 @@ def test_delete_removes_document_chunks_and_file(client, alice, session_factory,
         assert db.scalars(select(Chunk)).first() is not None
     assert stored_path.exists()
 
-    assert client.delete(f"/api/documents/{doc_id}", headers=alice).status_code == 204
+    assert client.delete(f"/api/admin/documents/{doc_id}", headers=alice).status_code == 204
 
-    assert client.get(f"/api/documents/{doc_id}", headers=alice).status_code == 404
+    assert client.get(f"/api/admin/documents/{doc_id}", headers=alice).status_code == 404
     assert not Path(stored_path).exists()
     with session_factory() as db:
         assert db.scalars(select(Chunk)).first() is None
@@ -236,15 +244,15 @@ def test_delete_removes_document_chunks_and_file(client, alice, session_factory,
 def test_deleting_one_document_leaves_others_intact(client, alice, session_factory):
     keep = upload_one(client, alice, "keep.txt", b"Keep this document around.")["document"]["id"]
     drop = upload_one(client, alice, "drop.txt", b"Remove this document please.")["document"]["id"]
-    client.delete(f"/api/documents/{drop}", headers=alice)
-    assert client.get(f"/api/documents/{keep}/status", headers=alice).json()["chunk_count"] >= 1
+    client.delete(f"/api/admin/documents/{drop}", headers=alice)
+    assert client.get(f"/api/admin/documents/{keep}/status", headers=alice).json()["chunk_count"] >= 1
     with session_factory() as db:
         assert {c.document_name for c in db.scalars(select(Chunk))} == {"keep.txt"}
 
 
 def test_a_deleted_file_can_be_uploaded_again(client, alice):
     first = upload_one(client, alice, "a.txt", b"Re-uploadable content.")["document"]["id"]
-    client.delete(f"/api/documents/{first}", headers=alice)
+    client.delete(f"/api/admin/documents/{first}", headers=alice)
     again = upload_one(client, alice, "a.txt", b"Re-uploadable content.")
     assert again["outcome"] == "accepted"
 
@@ -253,18 +261,18 @@ def test_a_deleted_file_can_be_uploaded_again(client, alice):
 def test_listing_supports_pagination_and_newest_first(client, alice):
     for i in range(3):
         upload_one(client, alice, f"doc{i}.txt", f"Distinct content {i}".encode())
-    page = client.get("/api/documents?limit=2&offset=0", headers=alice).json()
+    page = client.get("/api/admin/documents?limit=2&offset=0", headers=alice).json()
     assert page["total"] == 3
     assert len(page["items"]) == 2
     assert page["items"][0]["filename"] == "doc2.txt"
 
 
 def test_invalid_document_id_is_a_validation_error(client, alice):
-    assert client.get("/api/documents/not-a-uuid", headers=alice).status_code == 422
+    assert client.get("/api/admin/documents/not-a-uuid", headers=alice).status_code == 422
 
 
-def test_documents_of_a_second_registered_user_are_isolated_end_to_end(client):
+def test_a_self_registered_account_cannot_manage_documents(client):
     carol = register_and_login(client, "carol@example.com")
-    dave = register_and_login(client, "dave@example.com")
-    upload_one(client, carol, "c.txt", b"Carol's document body.")
-    assert client.get("/api/documents", headers=dave).json() == {"items": [], "total": 0}
+    res = client.post("/api/admin/documents/upload", headers=carol, files=[("files", ("c.txt", b"x", "text/plain"))])
+    assert res.status_code == 403
+    assert client.get("/api/admin/documents", headers=carol).status_code == 403

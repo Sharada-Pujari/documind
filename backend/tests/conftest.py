@@ -20,6 +20,8 @@ from app.api.deps import (
 )
 from app.core.config import Settings
 from app.core.ratelimit import RateLimits
+from app.models.user import Role
+from app.services import user_service
 from app.services.answer_cache import AnswerCache
 from app.database.postgres import Base, get_db, get_session_factory
 from app.main import create_app
@@ -129,20 +131,54 @@ def client(settings, session_factory, embedder, vector_store, keyword_searcher, 
     return TestClient(app)
 
 
-def register_and_login(client: TestClient, email: str, password: str = "correct horse battery") -> dict[str, str]:
-    """Create a user and return ready-to-use Authorization headers."""
-    res = client.post("/api/auth/register", json={"email": email, "password": password})
-    assert res.status_code == 201, res.text
+PASSWORD = "correct horse battery"
+
+
+def create_account(
+    session_factory,
+    email: str,
+    role: Role = Role.EMPLOYEE,
+    password: str = PASSWORD,
+    name: str | None = None,
+    department: str | None = None,
+) -> None:
+    """Create an account directly in the database (the way the ``create_admin`` command does): there is
+    deliberately no public API for making administrators."""
+    with session_factory() as db:
+        user_service.create_user(db, email, password, name=name or email.split("@")[0], role=role, department=department)
+
+
+def login(client: TestClient, email: str, password: str = PASSWORD) -> dict[str, str]:
     res = client.post("/api/auth/login", data={"username": email, "password": password})
     assert res.status_code == 200, res.text
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
-@pytest.fixture
-def alice(client) -> dict[str, str]:
-    return register_and_login(client, "alice@example.com")
+def register_and_login(client: TestClient, email: str, password: str = PASSWORD) -> dict[str, str]:
+    """Public self-registration (always an employee) followed by a login."""
+    res = client.post("/api/auth/register", json={"name": email.split("@")[0], "email": email, "password": password})
+    assert res.status_code == 201, res.text
+    return login(client, email, password)
 
 
 @pytest.fixture
-def bob(client) -> dict[str, str]:
-    return register_and_login(client, "bob@example.com")
+def make_user(client, session_factory):
+    """``make_user("x@example.com", Role.ADMIN, department="HR")`` -> Authorization headers."""
+
+    def make(email: str, role: Role = Role.EMPLOYEE, department: str | None = None, name: str | None = None):
+        create_account(session_factory, email, role, department=department, name=name)
+        return login(client, email)
+
+    return make
+
+
+@pytest.fixture
+def alice(make_user) -> dict[str, str]:
+    """An ADMINISTRATOR: the person who uploads documents in most tests."""
+    return make_user("alice@example.com", Role.ADMIN)
+
+
+@pytest.fixture
+def bob(make_user) -> dict[str, str]:
+    """An ordinary EMPLOYEE with no department and no special grants (sees company-wide documents only)."""
+    return make_user("bob@example.com", Role.EMPLOYEE)

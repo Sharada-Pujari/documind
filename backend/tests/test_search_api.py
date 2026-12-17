@@ -11,7 +11,7 @@ from app.api.deps import provide_vector_store
 from app.models.document import Chunk, Document, DocumentStatus
 from app.services.ingestion_service import process_document
 from app.services.vector_store_service import VectorStoreError
-from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, upload_text
+from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, grant, upload_text
 
 MODES = ["semantic", "keyword", "hybrid"]
 
@@ -89,15 +89,18 @@ def test_stopword_only_keyword_query_is_ok_and_empty(client, alice, library):
 
 # ------------------------------------------------------------------- security
 @pytest.mark.parametrize("mode", MODES)
-def test_users_never_see_each_others_chunks(client, alice, bob, library, mode):
+def test_employees_only_ever_see_chunks_of_documents_they_may_read(client, alice, bob, library, mode):
     assert search(client, alice, "annual leave", mode=mode).json()["results"]
-    assert search(client, bob, "annual leave", mode=mode).json()["results"] == []
+    assert search(client, bob, "annual leave", mode=mode).json()["results"] == []  # nothing shared with bob yet
 
-    upload_text(client, bob, "bob.txt", "Bob private note: annual leave is secret-bob-token.")
+    grant(client, alice, library["leave"], visibility="company")
+    upload_text(client, alice, "finance.txt", "Finance only: annual leave budget is secret-finance-token.")  # restricted
     bob_docs = {r["document_name"] for r in search(client, bob, "annual leave", mode=mode).json()["results"]}
     alice_docs = {r["document_name"] for r in search(client, alice, "annual leave", mode=mode).json()["results"]}
-    assert bob_docs == {"bob.txt"}
-    assert "bob.txt" not in alice_docs
+    assert bob_docs == {"leave.txt"}
+    assert "finance.txt" in alice_docs  # the administrator reads everything
+    texts = [r["text"] for r in search(client, bob, "annual leave secret-finance-token", mode=mode).json()["results"]]
+    assert not any("secret-finance-token" in t for t in texts)
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -112,8 +115,9 @@ def test_filtering_by_someone_elses_document_is_404_and_indistinguishable_from_u
 
 @pytest.mark.parametrize("mode", MODES)
 def test_one_foreign_id_among_valid_ones_rejects_the_whole_request(client, alice, bob, library, mode):
-    mine = upload_text(client, bob, "bob.txt", "bob document about annual leave")
-    res = search(client, bob, "annual leave", mode=mode, document_ids=[mine, library["leave"]])
+    readable = upload_text(client, alice, "open.txt", "an open document about annual leave", visibility="company")
+    assert search(client, bob, "annual leave", mode=mode, document_ids=[readable]).status_code == 200
+    res = search(client, bob, "annual leave", mode=mode, document_ids=[readable, library["leave"]])
     assert res.status_code == 404
 
 
@@ -173,7 +177,7 @@ def test_duplicate_filter_ids_are_accepted(client, alice, library):
 
 @pytest.mark.parametrize("mode", MODES)
 def test_deleted_documents_disappear_from_results(client, alice, library, mode):
-    assert client.delete(f"/api/documents/{library['leave']}", headers=alice).status_code == 204
+    assert client.delete(f"/api/admin/documents/{library['leave']}", headers=alice).status_code == 204
     names = {r["document_name"] for r in search(client, alice, "annual leave sick maternity", mode=mode).json()["results"]}
     assert "leave.txt" not in names
 
@@ -221,7 +225,7 @@ def test_bm25_cache_is_invalidated_by_upload_and_delete(client, alice, library, 
     assert [r["document_name"] for r in search(client, alice, "zeppelin", mode="keyword").json()["results"]] == ["new.txt"]
     assert keyword_searcher.builds == 2
 
-    client.delete(f"/api/documents/{new_id}", headers=alice)
+    client.delete(f"/api/admin/documents/{new_id}", headers=alice)
     assert search(client, alice, "zeppelin", mode="keyword").json()["results"] == []
     assert keyword_searcher.builds == 3
 
@@ -237,13 +241,12 @@ def test_bm25_cache_is_invalidated_when_a_document_is_reprocessed(
     assert keyword_searcher.builds == 2  # the document's version changed, so the cached index was stale
 
 
-def test_one_users_upload_does_not_invalidate_or_leak_into_anothers_cache(client, alice, bob, library, keyword_searcher):
-    search(client, alice, "annual", mode="keyword")
-    builds = keyword_searcher.builds
-    upload_text(client, bob, "bob.txt", "bob only content")
-    search(client, alice, "annual", mode="keyword")
-    assert keyword_searcher.builds == builds  # alice's index is untouched by bob's activity
-    assert search(client, alice, "bob only content", mode="keyword").json()["results"] == []
+def test_a_restricted_document_in_the_shared_index_is_not_returned_to_employees(client, alice, bob, library):
+    grant(client, alice, library["leave"], visibility="company")
+    search(client, bob, "annual", mode="keyword")  # the shared keyword index is built
+    upload_text(client, alice, "restricted.txt", "restricted only content")
+    assert search(client, bob, "restricted only content", mode="keyword").json()["results"] == []
+    assert search(client, alice, "restricted only content", mode="keyword").json()["results"]  # the index is current
 
 
 # ------------------------------------------------------------------ resilience

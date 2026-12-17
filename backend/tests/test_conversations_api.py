@@ -12,7 +12,7 @@ from app.api.deps import get_settings, provide_llm_factory
 from app.services.answer_service import INSUFFICIENT_TOKEN
 from app.services.rag_service import CONDENSE_SYSTEM_PROMPT
 from tests.fakes import FakeLLM, MidStreamFailingLLM
-from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, upload_text
+from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, grant, upload_text
 
 QUESTION = "How many days of paid annual leave do employees receive?"
 FOLLOW_UP = "And what about sick leave?"
@@ -248,7 +248,8 @@ class TestIsolation:
     def test_history_of_one_user_never_reaches_another_users_prompts(self, client, alice, bob, leave_doc, llm):
         llm.reply = scripted()
         send(client, alice, new_conversation(client, alice)["id"], "alice private marker question about annual leave")
-        upload_text(client, bob, "expenses.txt", EXPENSE_POLICY_TEXT)
+        expenses = upload_text(client, alice, "expenses.txt", EXPENSE_POLICY_TEXT)
+        grant(client, alice, expenses, visibility="company")
         bobs = new_conversation(client, bob)["id"]
         send(client, bob, bobs, "hotel night laptop")
         llm.calls.clear()
@@ -264,7 +265,7 @@ class TestDeletion:
         before = client.get(f"/api/conversations/{conversation_id}", headers=alice).json()["messages"][1]
         assert before["sources"][0]["excerpt"] and before["sources"][0]["document_deleted"] is False
 
-        assert client.delete(f"/api/documents/{leave_doc}", headers=alice).status_code == 204
+        assert client.delete(f"/api/admin/documents/{leave_doc}", headers=alice).status_code == 204
 
         after = client.get(f"/api/conversations/{conversation_id}", headers=alice).json()["messages"][1]
         source = after["sources"][0]
@@ -279,7 +280,7 @@ class TestDeletion:
         llm.reply = scripted()
         conversation_id = new_conversation(client, alice)["id"]
         send(client, alice, conversation_id, "annual leave days hotel night laptop", top_k=5)
-        client.delete(f"/api/documents/{a}", headers=alice)
+        client.delete(f"/api/admin/documents/{a}", headers=alice)
         sources = client.get(f"/api/conversations/{conversation_id}", headers=alice).json()["messages"][1]["sources"]
         kept = [s for s in sources if s["document_name"] == "expenses.txt"]
         assert kept and all(s["excerpt"] and not s["document_deleted"] for s in kept)

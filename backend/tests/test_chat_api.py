@@ -10,7 +10,7 @@ import pytest
 from app.api.deps import get_settings, provide_llm_factory
 from app.services.answer_service import INSUFFICIENT_MESSAGE, INSUFFICIENT_TOKEN
 from tests.fakes import FailingLLM, FakeLLM
-from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, upload_text
+from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, grant, upload_text
 
 QUESTION = "How many days of paid annual leave do employees receive?"
 
@@ -115,11 +115,13 @@ class TestIsolationAndFilters:
         body = ask(client, bob).json()
         assert body["insufficient_reason"] == "no_evidence" and llm.calls == []
 
-    def test_other_users_text_never_reaches_the_model(self, client, alice, bob, leave_doc, llm):
-        upload_text(client, bob, "bobs.txt", EXPENSE_POLICY_TEXT)
+    def test_text_of_documents_the_user_cannot_read_never_reaches_the_model(self, client, alice, bob, leave_doc, llm):
+        grant(client, alice, leave_doc, visibility="company")  # bob may read the leave policy ...
+        upload_text(client, alice, "finance.txt", EXPENSE_POLICY_TEXT)  # ... but not this restricted document
         llm.reply = "Fact [1]."
         ask(client, bob, "annual leave days hotel night laptop")
-        assert llm.calls and all("24 days" not in user and "leave.txt" not in user for _, user in llm.calls)
+        assert llm.calls
+        assert all("24 days" in user and "150 euros" not in user and "finance.txt" not in user for _, user in llm.calls)
 
     def test_foreign_document_filter_is_a_404(self, client, alice, bob, leave_doc, llm):
         foreign = ask(client, bob, document_ids=[leave_doc])

@@ -10,7 +10,7 @@ import pytest
 from app.api.deps import get_settings, provide_llm_factory
 from app.services.answer_service import COMPARE_SYSTEM_PROMPT, INSUFFICIENT_MESSAGE, INSUFFICIENT_TOKEN
 from tests.fakes import FailingLLM
-from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, upload_text
+from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, grant, upload_text
 
 LEAVE_POLICY_2023 = LEAVE_POLICY_TEXT.replace("24 days", "18 days").replace("12 days", "8 days").replace("26 weeks", "12 weeks")
 TOPIC = "annual leave days"
@@ -114,11 +114,12 @@ class TestComparison:
 
 
 class TestAccessAndValidation:
-    def test_other_users_documents_are_a_404_and_nothing_is_sent_to_the_model(self, client, alice, bob, docs, llm):
+    def test_documents_the_user_cannot_read_are_a_404_and_nothing_is_sent_to_the_model(self, client, alice, bob, docs, llm):
         foreign = compare(client, bob, docs)
         unknown = compare(client, bob, [str(uuid.uuid4()), str(uuid.uuid4())])
         assert foreign.status_code == unknown.status_code == 404 and foreign.json() == unknown.json()
-        mixed = compare(client, bob, [docs[0], upload_text(client, bob, "bobs.txt", EXPENSE_POLICY_TEXT)])
+        grant(client, alice, docs[0], visibility="company")  # one readable, one not: still rejected as a whole
+        mixed = compare(client, bob, [docs[0], docs[1]])
         assert mixed.status_code == 404 and llm.calls == []
 
     @pytest.mark.parametrize("topic", ["", "   "])

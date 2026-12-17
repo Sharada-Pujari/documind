@@ -17,6 +17,7 @@ from app.evaluation import judge
 from app.models.evaluation import EvaluationRun
 from app.services.llm_service import LLMNotConfigured
 from tests.fakes import ExplodingReranker, FakeEmbedder, FakeLLM
+from app.models.user import Role
 from tests.helpers import upload_text
 
 POLICY_2023 = """Acme Corp HR Leave Policy 2023
@@ -202,8 +203,15 @@ class TestRunPreconditions:
 
 
 class TestIsolation:
-    def test_other_users_cannot_see_or_open_a_run(self, client, alice, bob, library):
+    def test_employees_cannot_use_the_evaluation_api(self, client, alice, bob, library):
         run_id = start(client, alice).json()["id"]
+        assert start(client, bob).status_code == 403
+        assert client.get("/api/evaluation/runs", headers=bob).status_code == 403
+        assert client.get(f"/api/evaluation/runs/{run_id}", headers=bob).status_code == 403
+
+    def test_other_admins_cannot_see_or_open_a_run(self, client, alice, make_user, library):
+        run_id = start(client, alice).json()["id"]
+        bob = make_user("second-admin@example.com", Role.ADMIN)
         assert client.get(f"/api/evaluation/runs/{run_id}", headers=bob).status_code == 404
         assert client.get("/api/evaluation/runs", headers=bob).json()["items"] == []
         assert [r["id"] for r in client.get("/api/evaluation/runs", headers=alice).json()["items"]] == [run_id]
@@ -212,9 +220,9 @@ class TestIsolation:
             f"/api/evaluation/runs/{run_id}", headers=bob
         ).json()  # unknown and foreign look identical
 
-    def test_a_run_only_measures_the_callers_own_documents(self, client, alice, bob, library):
-        run = result(client, bob, start(client, bob).json()["id"])
-        assert run["status"] == "failed"  # bob has no documents; alice's are invisible to him
+    def test_a_run_with_an_empty_library_fails_clearly(self, client, alice):
+        run = result(client, alice, start(client, alice).json()["id"])
+        assert run["status"] == "failed"  # nothing has been uploaded to measure against
 
     def test_the_list_omits_per_question_detail(self, client, alice, library):
         start(client, alice)

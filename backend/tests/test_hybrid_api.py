@@ -6,7 +6,7 @@ import pytest
 
 from app.api.deps import provide_reranker
 from tests.fakes import ExplodingReranker
-from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, upload_text
+from tests.helpers import EXPENSE_POLICY_TEXT, LEAVE_POLICY_TEXT, grant, upload_text
 
 
 def hybrid(client, headers, query, **extra):
@@ -62,14 +62,15 @@ def test_reranker_outage_still_answers_from_the_fused_order(client, alice, libra
     assert body["results"] and all(r["rerank_score"] is None for r in body["results"])
 
 
-def test_the_reranker_only_sees_the_callers_own_chunks(client, alice, bob, library, reranker):
-    upload_text(client, bob, "bob.txt", "Bob private note about annual leave: bob-only-marker-text.")
+def test_the_reranker_only_sees_chunks_the_caller_may_read(client, alice, bob, library, reranker):
+    grant(client, alice, library["leave"], visibility="company")
+    upload_text(client, alice, "secret.txt", "Restricted note about annual leave: restricted-marker-text.")
     hybrid(client, bob, "annual leave", top_k=5)
     _, passages = reranker.calls[-1]
-    assert passages and all("bob-only-marker-text" in p for p in passages)  # nothing of alice's reached the model
+    assert passages and not any("restricted-marker-text" in p for p in passages)  # never reached the reranker model
     hybrid(client, alice, "annual leave", top_k=5)
     _, passages = reranker.calls[-1]
-    assert passages and not any("bob-only-marker-text" in p for p in passages)
+    assert passages and any("restricted-marker-text" in p for p in passages)
 
 
 def test_a_user_with_no_documents_gets_nothing_and_the_model_is_not_run(client, bob, reranker):
