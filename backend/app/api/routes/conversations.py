@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.errors import http_error, translate_errors
+from app.api.limits import limit_llm
 from app.api.routes.chat import provide_rag_context
 from app.database.postgres import get_db, get_session_factory
 from app.models.conversation import Conversation
@@ -141,7 +142,7 @@ def _reply(
     )
 
 
-@router.post("/{conversation_id}/messages", response_model=ConversationReply)
+@router.post("/{conversation_id}/messages", response_model=ConversationReply, dependencies=[Depends(limit_llm)])
 def send_message(
     conversation_id: uuid.UUID,
     body: ChatRequest,
@@ -169,7 +170,7 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-@router.post("/{conversation_id}/messages/stream")
+@router.post("/{conversation_id}/messages/stream", dependencies=[Depends(limit_llm)])
 def send_message_stream(
     conversation_id: uuid.UUID,
     body: ChatRequest,

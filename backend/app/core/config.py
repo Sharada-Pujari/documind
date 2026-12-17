@@ -114,6 +114,21 @@ class Settings(BaseSettings):
     compare_max_documents: int = Field(5, ge=2)
     compare_chunks_per_document: int = Field(3, ge=1)
 
+    # --- Answer cache --------------------------------------------------------
+    # In-memory, per process. 0 disables. See app/services/answer_cache.py for what makes a key.
+    answer_cache_size: int = Field(256, ge=0)
+    answer_cache_ttl_seconds: int = Field(3600, gt=0)
+
+    # --- Abuse protection ----------------------------------------------------
+    # Requests allowed per minute; 0 disables. Login and register are limited per client address (and login also
+    # per e-mail), model-calling endpoints per user. In-memory, per process (see app/core/ratelimit.py).
+    rate_limit_login_per_minute: int = Field(10, ge=0)
+    rate_limit_register_per_minute: int = Field(5, ge=0)
+    rate_limit_llm_per_minute: int = Field(30, ge=0)
+    # Only enable behind a proxy that overwrites X-Forwarded-For / X-Forwarded-Proto. If clients can reach the
+    # app directly with this on, they can forge their address and dodge the login limit.
+    trust_proxy_headers: bool = False
+
     # --- Validators --------------------------------------------------------
     @field_validator("cors_origins", "allowed_extensions", mode="before")
     @classmethod

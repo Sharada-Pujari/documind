@@ -8,13 +8,36 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  (register models on Base.metadata)
-from app.api.deps import get_settings, provide_embedder, provide_keyword_searcher, provide_llm_factory, provide_reranker, provide_vector_store
+from app.api.deps import (
+    get_settings,
+    provide_answer_cache,
+    provide_embedder,
+    provide_keyword_searcher,
+    provide_llm_factory,
+    provide_rate_limits,
+    provide_reranker,
+    provide_vector_store,
+)
 from app.core.config import Settings
+from app.core.ratelimit import RateLimits
+from app.services.answer_cache import AnswerCache
 from app.database.postgres import Base, get_db, get_session_factory
 from app.main import create_app
 from app.services.bm25_service import KeywordSearcher
 from app.services.vector_store_service import VectorStore
 from tests.fakes import FAKE_DIM, FakeEmbedder, FakeLLM, FakeReranker
+
+
+@pytest.fixture(autouse=True)
+def _isolate_from_the_developers_environment(monkeypatch):
+    """``Settings`` reads real environment variables, so a developer who has exported ``LLM_API_KEY`` (or run
+    the app with a stub model in the same shell) would silently change what the tests exercise."""
+    for name in (
+        "LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY", "LLM_BASE_URL", "LLM_TEMPERATURE", "LLM_TIMEOUT_SECONDS",
+        "LLM_MAX_OUTPUT_TOKENS", "MIN_RERANK_SCORE", "MAX_CONTEXT_CHARS", "APP_ENV", "APP_SECRET_KEY",
+        "TRUST_PROXY_HEADERS", "ANSWER_CACHE_SIZE",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
@@ -27,6 +50,11 @@ def settings(tmp_path) -> Settings:
         max_upload_mb=1,
         chunk_size=400,
         chunk_overlap=60,
+        # Off by default so unrelated tests are not affected; the hardening tests switch them on explicitly.
+        answer_cache_size=0,
+        rate_limit_login_per_minute=0,
+        rate_limit_register_per_minute=0,
+        rate_limit_llm_per_minute=0,
     )
 
 
@@ -70,7 +98,18 @@ def keyword_searcher() -> KeywordSearcher:
 
 
 @pytest.fixture
-def client(settings, session_factory, embedder, vector_store, keyword_searcher, reranker, llm) -> TestClient:
+def answer_cache() -> AnswerCache:
+    """Disabled (size 0) so unrelated tests are unaffected. A test that wants caching sets ``max_entries``."""
+    return AnswerCache(max_entries=0, ttl_seconds=3600)
+
+
+@pytest.fixture
+def rate_limits() -> RateLimits:
+    return RateLimits()
+
+
+@pytest.fixture
+def client(settings, session_factory, embedder, vector_store, keyword_searcher, reranker, llm, answer_cache, rate_limits) -> TestClient:
     app = create_app()
 
     def override_db():
@@ -85,6 +124,8 @@ def client(settings, session_factory, embedder, vector_store, keyword_searcher, 
     app.dependency_overrides[provide_keyword_searcher] = lambda: keyword_searcher
     app.dependency_overrides[provide_reranker] = lambda: reranker
     app.dependency_overrides[provide_llm_factory] = lambda: (lambda: llm)
+    app.dependency_overrides[provide_answer_cache] = lambda: answer_cache
+    app.dependency_overrides[provide_rate_limits] = lambda: rate_limits
     return TestClient(app)
 
 

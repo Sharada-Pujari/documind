@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.warmup import start_warmup
 
 logger = logging.getLogger(__name__)
@@ -29,11 +30,17 @@ def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging()
 
+    production = settings.app_env == "production"
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description="RAG-based document research assistant with grounded, cited answers.",
         lifespan=lifespan,
+        # The interactive docs and the schema are a map of the API: useful in development, a gift to an attacker
+        # in production.
+        docs_url=None if production else "/docs",
+        redoc_url=None if production else "/redoc",
+        openapi_url=None if production else "/openapi.json",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -41,6 +48,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+    )
+    # Added last = outermost, so even CORS pre-flight and error responses carry the security headers.
+    app.add_middleware(
+        SecurityHeadersMiddleware, production=production, trust_proxy_headers=settings.trust_proxy_headers
     )
     app.include_router(api_router)
 

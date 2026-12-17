@@ -10,9 +10,11 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.ratelimit import RateLimits
 from app.core.security import decode_access_token
 from app.database.postgres import get_db
 from app.models.user import User
+from app.services.answer_cache import AnswerCache
 from app.services.bm25_service import KeywordSearcher, get_keyword_searcher
 from app.services.embedding_service import Embedder, get_embedder
 from app.services.llm_service import LLMClient, get_llm_client
@@ -44,6 +46,24 @@ def provide_reranker(settings: Settings = Depends(get_settings)) -> Reranker:
 def provide_keyword_searcher(settings: Settings = Depends(get_settings)) -> KeywordSearcher:
     """Overridable in tests with a fresh searcher (so no BM25 cache leaks between tests)."""
     return get_keyword_searcher(settings)
+
+
+_answer_cache: AnswerCache | None = None
+_rate_limits = RateLimits()
+
+
+def provide_answer_cache(settings: Settings = Depends(get_settings)) -> AnswerCache:
+    """One cache per process. Overridable in tests with a fresh instance."""
+    global _answer_cache
+    wanted = (settings.answer_cache_size, settings.answer_cache_ttl_seconds)
+    if _answer_cache is None or (_answer_cache.max_entries, _answer_cache.ttl) != wanted:
+        _answer_cache = AnswerCache(*wanted)
+    return _answer_cache
+
+
+def provide_rate_limits() -> RateLimits:
+    """One set of counters per process. Overridable in tests with a fresh instance."""
+    return _rate_limits
 
 
 # `tokenUrl` makes Swagger UI's "Authorize" button work: log in once, every call is authenticated.

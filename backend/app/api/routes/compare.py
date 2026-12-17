@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.api.limits import limit_llm
 from app.api.errors import translate_errors
 from app.api.routes.chat import provide_rag_context
 from app.database.postgres import get_db
@@ -18,7 +19,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/compare", tags=["compare"])
 
 
-@router.post("", response_model=CompareResponse)
+@router.post("", response_model=CompareResponse, dependencies=[Depends(limit_llm)])
 def compare(
     body: CompareRequest,
     user: User = Depends(get_current_user),
