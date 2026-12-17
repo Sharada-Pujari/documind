@@ -186,7 +186,51 @@ def main(base: str) -> int:
               body["sufficient_evidence"] and any(s["cited"] for s in body["sources"]))
         check("cited sources are my documents", {s["document_id"] for s in body["sources"]} <= set(ids.values()))
 
-        check("cited sources are my documents", {s["document_id"] for s in body["sources"]} <= set(ids.values()))
+    # ---- Phase 7: conversations, follow-ups, streaming and comparison.
+    print("Conversations, streaming and comparison...")
+    conversation = client.post("/conversations", headers=me, json={}).json()
+    cid = conversation["id"]
+    check("other user cannot read my conversation (404)", client.get(f"/conversations/{cid}", headers=other).status_code == 404)
+    check("other user cannot post into it (404)",
+          client.post(f"/conversations/{cid}/messages", headers=other, json={"question": "annual leave"}).status_code == 404)
+    check("comparing someone else's documents is 404",
+          client.post("/compare", headers=other, json={"document_ids": [pdf_id, ids[NAMES[0]]], "topic": "annual leave"}).status_code == 404)
+    first = client.post(f"/conversations/{cid}/messages", headers=me, json={"question": "How many days of annual leave do employees get?"})
+    answered_turns = False
+    if first.status_code == 503:
+        print(f"    (skipped) no language model configured on the server: {first.json()['detail']}")
+    else:
+        check("conversation message answered (200)", first.status_code == 200)
+        check("answer cites a source", first.json()["sufficient_evidence"] and any(s["cited"] for s in first.json()["sources"]))
+        follow = client.post(f"/conversations/{cid}/messages", headers=me, json={"question": "And what about sick leave?"})
+        check("follow-up is rewritten into a standalone question", follow.status_code == 200 and follow.json()["retrieval"]["standalone_question"])
+        print(f"    follow-up rewritten as: {follow.json()['retrieval']['standalone_question']!r}")
+        events, tokens = [], []
+        with client.stream("POST", f"/conversations/{cid}/messages/stream", headers=me, json={"question": "How long is maternity leave?"}) as res:
+            check("stream responds with text/event-stream", res.headers["content-type"].startswith("text/event-stream"))
+            name = None
+            for line in res.iter_lines():
+                if line.startswith("event: "):
+                    name = line[7:]
+                    events.append(name)
+                elif line.startswith("data: ") and name == "token":
+                    tokens.append(__import__("json").loads(line[6:])["text"])
+                elif line.startswith("data: ") and name == "final":
+                    final = __import__("json").loads(line[6:])
+        check("stream sends meta, tokens, then final", events[0] == "meta" and events[-1] == "final" and "token" in events)
+        print(f"    streamed {len(tokens)} chunks; final cites {[s['id'] for s in final['sources'] if s['cited']]}")
+        saved = client.get(f"/conversations/{cid}", headers=me).json()
+        check("three turns (six messages) were saved in order", [m["position"] for m in saved["messages"]] == [1, 2, 3, 4, 5, 6])
+        answered_turns = True
+    cmp = client.post("/compare", headers=me, json={"document_ids": [ids[NAMES[0]], pdf_id], "topic": "annual leave days"})
+    if cmp.status_code == 503:
+        print("    (skipped) comparison needs the language model")
+    else:
+        check("comparison returns 200 and includes both documents", cmp.status_code == 200 and all(d["included"] for d in cmp.json()["documents"]))
+        print(f"    compare: cited documents={cmp.json()['documents_cited']} answer={cmp.json()['answer'][:100]!r}")
+    unrelated = client.post("/compare", headers=me, json={"document_ids": [ids[NAMES[0]], pdf_id], "topic": "quarterly cloud hosting invoices"})
+    check("comparing on an unrelated topic is refused without a model call",
+          unrelated.status_code == 200 and unrelated.json()["sufficient_evidence"] is False and unrelated.json()["generation"] is None)
 
     dup = client.post("/documents/upload", headers=me, files=[("files", ("copy.pdf", (SAMPLES / NAMES[1]).read_bytes()))])
     check("duplicate content detected", dup.json()["results"][0]["outcome"] == "duplicate")
@@ -198,6 +242,13 @@ def main(base: str) -> int:
 
     check("owner can delete (204)", client.delete(f"/documents/{pdf_id}", headers=me).status_code == 204)
     check("deleting removed that document's vectors", store.count(my_id, pdf_uuid) == 0)
+    if answered_turns:
+        history = client.get(f"/conversations/{cid}", headers=me).json()["messages"]
+        deleted = [s for m in history for s in m["sources"] if s["document_id"] == pdf_id]
+        check("deleting the document scrubbed its excerpts from saved answers",
+              all(s["excerpt"] == "" and s["document_deleted"] for s in deleted))
+        print(f"    {len(deleted)} saved source(s) from the deleted document were scrubbed")
+    check("owner can delete the conversation", client.delete(f"/conversations/{cid}", headers=me).status_code == 204)
     pdf_chunks = next(d["chunk_count"] for d in docs if d["id"] == pdf_id)
     check("other documents' vectors are untouched", store.count(my_id) == expected - pdf_chunks)
     check("deleted document is gone (404)", client.get(f"/documents/{pdf_id}", headers=me).status_code == 404)
