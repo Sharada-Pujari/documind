@@ -1,0 +1,115 @@
+{
+  "name": "leave_policy",
+  "description": "Hand-written questions over sample_docs/ (two versions of an HR leave policy that differ in their numbers). Evidence is a phrase that must appear in a retrieved chunk of the named document. Unanswerable questions have no evidence and the system should refuse them.",
+  "questions": [
+    {
+      "id": "annual-2023",
+      "question": "How many paid annual leave days does a full-time employee receive under the 2023 policy?",
+      "evidence": [{"document": "2023", "phrase": "18 days of paid annual leave"}]
+    },
+    {
+      "id": "annual-2024",
+      "question": "What is the yearly paid vacation entitlement in the 2024 leave policy?",
+      "evidence": [{"document": "2024", "phrase": "24 days of paid annual leave"}]
+    },
+    {
+      "id": "carry-2024",
+      "question": "Up to how many unused vacation days may be rolled over into next year in 2024?",
+      "evidence": [{"document": "2024", "phrase": "carry forward up to 10 unused annual leave days"}]
+    },
+    {
+      "id": "carry-expiry-2023",
+      "question": "What is the deadline for using days carried over from the previous year in the 2023 policy?",
+      "evidence": [{"document": "2023", "phrase": "must be used by 31 March"}]
+    },
+    {
+      "id": "sick-2024",
+      "question": "How many days of paid sick leave are granted per year in the 2024 version?",
+      "evidence": [{"document": "2024", "phrase": "12 days of paid sick leave"}]
+    },
+    {
+      "id": "certificate-2023",
+      "question": "After how many days of absence does a doctor's note become mandatory under the 2023 rules?",
+      "evidence": [{"document": "2023", "phrase": "longer than 3 consecutive days"}]
+    },
+    {
+      "id": "maternity-2024",
+      "question": "For how many weeks is maternity pay provided in the 2024 policy?",
+      "evidence": [{"document": "2024", "phrase": "26 weeks of paid maternity leave"}]
+    },
+    {
+      "id": "paternity-2023",
+      "question": "How long can a new father stay off work under the 2023 policy?",
+      "evidence": [{"document": "2023", "phrase": "Paternity leave is 5 working days"}]
+    },
+    {
+      "id": "approval-2024",
+      "question": "Within how many working days must a manager respond to a time-off request in 2024?",
+      "evidence": [{"document": "2024", "phrase": "within 3 working days"}]
+    },
+    {
+      "id": "unpaid-both",
+      "question": "How much unpaid time off can the department head approve in exceptional circumstances?",
+      "evidence": [
+        {"document": "2023", "phrase": "Unpaid leave of up to 30 days"},
+        {"document": "2024", "phrase": "Unpaid leave of up to 30 days"}
+      ]
+    },
+    {
+      "id": "annual-change",
+      "question": "How did the yearly paid vacation allowance change between 2023 and 2024?",
+      "evidence": [
+        {"document": "2023", "phrase": "18 days of paid annual leave"},
+        {"document": "2024", "phrase": "24 days of paid annual leave"}
+      ]
+    },
+    {
+      "id": "sick-change",
+      "question": "Compare the paid sick leave allowance in the 2023 and 2024 policies.",
+      "evidence": [
+        {"document": "2023", "phrase": "8 days of paid sick leave"},
+        {"document": "2024", "phrase": "12 days of paid sick leave"}
+      ]
+    },
+    {
+      "id": "unanswerable-sabbatical",
+      "question": "Does Acme Corp offer sabbatical leave after five years of service?",
+      "evidence": []
+    },
+    {
+      "id": "unanswerable-remote",
+      "question": "How many days per week may employees work from home?",
+      "evidence": []
+    },
+    {
+      "id": "unanswerable-health",
+      "question": "What does the company health insurance plan cover?",
+      "evidence": []
+    },
+    {
+      "id": "unanswerable-ceo",
+      "question": "Who is the chief executive officer of Acme Corp?",
+      "evidence": []
+    },
+    {
+      "id": "unanswerable-training",
+      "question": "How large is the yearly training budget per employee?",
+      "evidence": []
+    },
+    {
+      "id": "unanswerable-trivia",
+      "question": "Which planet in the solar system has the most moons?",
+      "evidence": []
+    },
+    {
+      "id": "unanswerable-bereavement",
+      "question": "How many days of bereavement leave are given after the death of a relative?",
+      "evidence": []
+    },
+    {
+      "id": "unanswerable-code",
+      "question": "How do I reverse a linked list in Java?",
+      "evidence": []
+    }
+  ]
+}
