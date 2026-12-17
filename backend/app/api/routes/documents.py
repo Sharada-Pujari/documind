@@ -6,7 +6,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, provide_embedder, provide_vector_store
+from app.api.deps import get_current_user, provide_answer_cache, provide_embedder, provide_vector_store
 from app.core.config import Settings, get_settings
 from app.database.postgres import get_db, get_session_factory
 from app.models.document import Document
@@ -21,6 +21,7 @@ from app.schemas.document import (
     UploadResult,
 )
 from app.services import document_service
+from app.services.answer_cache import AnswerCache
 from app.services.embedding_service import Embedder
 from app.services.ingestion_service import process_document
 from app.services.vector_store_service import VectorStore, VectorStoreError
@@ -135,9 +136,13 @@ def delete_document(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     vector_store: VectorStore = Depends(provide_vector_store),
+    cache: AnswerCache = Depends(provide_answer_cache),
 ) -> Response:
     try:
         document_service.delete_document(db, user.id, document_id, settings, vector_store)
+        # The document's version list no longer matches, so old answers could not be hit anyway; dropping them
+        # also removes text from the deleted document from memory right away instead of after the TTL.
+        cache.purge_owner(user.id)
     except document_service.DocumentNotFound:
         raise _NOT_FOUND from None
     except VectorStoreError:
