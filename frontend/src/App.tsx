@@ -1,67 +1,87 @@
 import { useEffect, useState } from "react";
 
-import { fetchHealth, fetchReadiness, type Health, type Readiness } from "./api/client";
+import { StatusBar } from "./components/StatusBar";
+import { Spinner } from "./components/ui";
+import { ChatPage } from "./pages/ChatPage";
+import { ComparePage } from "./pages/ComparePage";
+import { DocumentsPage } from "./pages/DocumentsPage";
+import { LoginPage } from "./pages/LoginPage";
+import { AuthProvider, useAuth } from "./state/auth";
 
-type State =
-  | { phase: "loading" }
-  | { phase: "error"; message: string }
-  | { phase: "done"; health: Health; readiness: Readiness };
+const PAGES = [
+  { id: "chat", label: "Chat" },
+  { id: "documents", label: "Documents" },
+  { id: "compare", label: "Compare" },
+] as const;
+type PageId = (typeof PAGES)[number]["id"];
 
-function StatusPill({ ok, label }: { ok: boolean; label: string }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium ${
-        ok ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
-      }`}
-    >
-      <span className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-500" : "bg-rose-500"}`} aria-hidden />
-      {label}: {ok ? "connected" : "unavailable"}
-    </span>
-  );
+function currentPage(): PageId {
+  const hash = window.location.hash.replace(/^#\/?/, "");
+  return PAGES.find((p) => p.id === hash)?.id ?? "chat";
 }
 
-export default function App() {
-  const [state, setState] = useState<State>({ phase: "loading" });
+function Shell() {
+  const { user, signOut } = useAuth();
+  const [page, setPage] = useState<PageId>(currentPage);
 
+  // The hash keeps the page across a refresh and makes the browser's back button work.
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([fetchHealth(), fetchReadiness()])
-      .then(([health, readiness]) => !cancelled && setState({ phase: "done", health, readiness }))
-      .catch(() => !cancelled && setState({ phase: "error", message: "Cannot reach the backend API." }));
-    return () => {
-      cancelled = true;
-    };
+    const onHash = () => setPage(currentPage());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col justify-center gap-6 px-6">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">DocuMind AI</h1>
-        <p className="mt-1 text-slate-600">
-          Grounded, cited answers from your own documents.
-        </p>
+    <div className="mx-auto max-w-6xl px-4 pb-8">
+      <header className="flex flex-wrap items-center gap-4 py-4">
+        <span className="text-lg font-semibold tracking-tight">DocuMind AI</span>
+        <nav aria-label="Main" className="flex gap-1">
+          {PAGES.map((p) => (
+            <a
+              key={p.id}
+              href={`#/${p.id}`}
+              aria-current={page === p.id ? "page" : undefined}
+              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+                page === p.id ? "bg-indigo-100 text-indigo-800" : "text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {p.label}
+            </a>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-4">
+          <StatusBar />
+          <span className="hidden text-sm text-slate-600 sm:inline">{user?.email}</span>
+          <button type="button" onClick={signOut} className="text-sm font-medium text-slate-600 hover:text-slate-900">
+            Sign out
+          </button>
+        </div>
       </header>
+      <main>
+        {page === "chat" && <ChatPage />}
+        {page === "documents" && <DocumentsPage />}
+        {page === "compare" && <ComparePage />}
+      </main>
+    </div>
+  );
+}
 
-      <section aria-live="polite" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">System status</h2>
-        {state.phase === "loading" && <p className="text-slate-500">Checking services...</p>}
-        {state.phase === "error" && (
-          <p role="alert" className="text-rose-700">
-            {state.message} Start it with <code>uvicorn app.main:app --reload</code> in <code>backend/</code>.
-          </p>
-        )}
-        {state.phase === "done" && (
-          <div className="flex flex-col gap-3">
-            <p className="text-slate-700">
-              API <strong>{state.health.app}</strong> v{state.health.version} is {state.health.status}.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <StatusPill ok={state.readiness.postgres.ok} label="PostgreSQL" />
-              <StatusPill ok={state.readiness.qdrant.ok} label="Qdrant" />
-            </div>
-          </div>
-        )}
-      </section>
-    </main>
+function Gate() {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Spinner label="Loading..." />
+      </div>
+    );
+  }
+  return user ? <Shell /> : <LoginPage />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
   );
 }
