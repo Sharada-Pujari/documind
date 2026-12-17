@@ -15,7 +15,7 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 | 5. Hybrid fusion (RRF) and cross-encoder reranking | done |
 | 6. Grounded LLM answers with an "insufficient evidence" gate, `POST /api/chat` | **done** (live model calls unverified: see below) |
 | 7. Conversations, follow-up rewriting, streaming, document comparison | **done** |
-| 8. React frontend | next |
+| 8. React frontend: chat with streaming, history, citations, document filter, comparison | **done** |
 | 9-10. Evaluation, hardening, Docker | planned |
 
 What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. There is no conversation memory yet (Phase 7).
@@ -208,6 +208,27 @@ question --> hybrid retrieval (Phase 5) --> EVIDENCE GATE --> grounded prompt --
 **Deleting a document removes its text from your history.** Saved answers keep the source's name, pages and `cited` flag, but the stored excerpt is blanked and marked `document_deleted`. The sentences the model wrote cannot be scrubbed (they may restate a fact from the deleted document).
 
 **Verified how**: 35 conversation tests (9 of them for the streaming endpoint), 17 comparison tests and 8 provider-stream tests (mocked server-sent events for Gemini and OpenAI), including isolation, injection through history, mid-stream failure, and log hygiene; two defences were mutation-checked (history neutralisation and history scrubbing). The live smoke test passes end to end against PostgreSQL, Qdrant and the real embedding/reranking models. The *model* in that live run is `scripts/dev_stub_llm.py`, an extractive stub that speaks the OpenAI wire format; it proves the plumbing (streaming, persistence, scrubbing), **not answer quality**. See "What is not verified" above: no real Gemini or OpenAI response has been seen.
+
+## The React frontend (Phase 8)
+
+Run it with `cd frontend; npm install; npm run dev` (http://127.0.0.1:5173). Vite proxies `/api` to the backend on `127.0.0.1:8000`, so there is no CORS configuration and the browser only ever talks to one origin.
+
+| Page | What it does |
+|---|---|
+| Sign in | Register or log in. The JWT is kept in `sessionStorage` (cleared when the tab closes) and sent as a bearer header. A `401` from any call signs the user out. |
+| Chat | Conversation sidebar (new, open, rename, delete); a document filter ("all" or an explicit selection); streamed answers with a Stop button; clickable `[n]` citation chips that jump to the source card; a "cited" or "retrieved" badge on each source; "How was this found?" showing the rewritten query, the retrieval mode, the scores and the timings. |
+| Documents | Drag-and-drop upload with a per-file outcome (accepted, duplicate, rejected and why), live status polling while a file is processing, a chunk viewer and delete. |
+| Compare | Pick 2+ documents and a topic; shows what was found in each document, the comparison and its sources, and a warning when the answer is one-sided. |
+
+Design decisions worth knowing:
+- **Streaming uses `fetch`, not `EventSource`**, because `EventSource` cannot send an `Authorization` header or a POST body. `src/lib/sse.ts` is a small parser that buffers across network chunks (an event can be split anywhere, even inside a `\r\n`); it is unit-tested at every possible split point.
+- **The `final` event replaces the streamed text.** Citation validation can only run on the finished answer, so the UI shows raw text while streaming and swaps in the validated version (invented `[n]` removed, or the refusal) at the end. Stopping mid-answer saves nothing, and the UI says so.
+- **Answers are rendered as Markdown without raw HTML**, and only `[n]` markers that match a real source become citation chips. Links the model might write are shown as plain text, so a poisoned document cannot plant a clickable link.
+- **Honest UI states**: loading, empty, the insufficient-evidence refusal with a plain-language reason, and errors are all shown; estimated DOCX page numbers are labelled "(est.)".
+
+**Verified how**: `npm run typecheck`, `npm test` (12 unit tests for the SSE parser and citation helpers) and `npm run build` pass. I also drove the real UI in a browser against the live backend: sign in, ask a question (streamed, cited, sources with pages), a refusal for an unanswerable question, the single-document filter (all sources came from the selected file), comparison of two documents, and the documents table. **The model behind that run was the dev stub, so this verifies the UI and the plumbing, not answer quality.** Not browser-tested: file upload through the drag-and-drop area (the browser tool cannot pick files; the same endpoint is covered by the backend tests and smoke test), rename/delete conversation, and mobile layouts.
+
+Known quirk found while testing: with the *stub* model, a follow-up that changes topic is rewritten into a query that still carries the previous topic, so it can retrieve the old documents and skip the refusal. The stub's rewrite is naive; the real rewrite prompt tells the model not to add context a question does not need, but I cannot confirm how a real model behaves without a key.
 
 ## API (Phase 2)
 
