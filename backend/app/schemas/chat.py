@@ -37,6 +37,8 @@ class AnswerSourceOut(BaseModel):
     rerank_score: float | None = None
     dense_rank: int | None = None
     keyword_rank: int | None = None
+    # Set on saved history when the document was deleted afterwards: its excerpt is removed.
+    document_deleted: bool = False
 
 
 class ChatRetrievalInfo(BaseModel):
@@ -48,6 +50,9 @@ class ChatRetrievalInfo(BaseModel):
     candidates: dict[str, int | bool] | None = None
     timings: dict[str, float] = {}
     took_ms: float
+    # Follow-ups: the question as rewritten for retrieval (None when it was used as asked).
+    standalone_question: str | None = None
+    rewrite_failed: bool = False
 
 
 class GenerationInfo(BaseModel):
@@ -70,3 +75,4 @@ class ChatResponse(BaseModel):
     sources: list[AnswerSourceOut]
     retrieval: ChatRetrievalInfo
     generation: GenerationInfo | None = None  # None when the model was not called
+    cached: bool = False  # served from the answer cache (same user, question and document versions)
