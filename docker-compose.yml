@@ -1,6 +1,9 @@
-# Local development stack: PostgreSQL + Qdrant + backend.
-# Usage: copy .env.example to .env, then `docker compose up --build`.
-# Data stores are bound to localhost only; they are not exposed to your network.
+# Full stack: PostgreSQL + Qdrant + backend API + frontend (nginx).
+# Usage: copy .env.example to .env, then `docker compose up --build` and open http://localhost:8080.
+# Everything is published on 127.0.0.1 only; nothing is exposed to your network by default.
+#
+# Host ports are configurable so the stack can run next to a locally started dev server:
+#   FRONTEND_PORT (default 8080), BACKEND_PORT (default 8000), POSTGRES_PORT (default 5442).
 
 services:
   postgres:
@@ -38,8 +41,13 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-documind}:${POSTGRES_PASSWORD:-documind_dev_password}@postgres:5432/${POSTGRES_DB:-documind}
       QDRANT_URL: http://qdrant:6333
       UPLOAD_DIR: /app/uploads
+      # The only thing in front of the API is the nginx container, which OVERWRITES X-Forwarded-For
+      # with the real client address, so the rate limiter can safely key on it.
+      # Do not publish this backend on a public interface while this is true.
+      TRUST_PROXY_HEADERS: "true"
     ports:
-      - "127.0.0.1:8000:8000"
+      # Optional direct access for /docs (development only) and curl. The UI does not need it.
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - uploads_data:/app/uploads
       - hf_cache:/models
@@ -48,6 +56,22 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
+    healthcheck:
+      # /ready checks PostgreSQL and Qdrant, not just that the process is up. The embedding models load
+      # in the background, so the first start can take minutes without failing this check.
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:
