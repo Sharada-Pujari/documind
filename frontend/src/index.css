@@ -1,16 +1,52 @@
 @import "tailwindcss";
 
+/* Design tokens. Components use these names (bg-panel, text-ink, border-line ...) instead of raw
+   palette classes, so the whole look can be changed in one place. */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-canvas: #f3f6fb; /* page background */
+  --color-sidebar: #ffffff; /* left navigation */
+  --color-panel: #ffffff; /* cards */
+  --color-panel-2: #f1f5fa; /* inputs, hovered / raised surfaces */
+  --color-line: #e3e9f3; /* hairlines */
+  --color-line-strong: #c9d3e4; /* input borders */
+
+  --color-ink: #0f1a33; /* primary text */
+  --color-ink-2: #34425f; /* secondary text */
+  --color-muted: #5f6e8c; /* hints, labels */
+  --color-faint: #94a1ba; /* disabled, placeholders */
+
+  --color-accent: #0e7490; /* teal-cyan: focus, active, links (5:1 contrast on white) */
+  --color-accent-2: #4f46e5; /* indigo: gradient partner */
+}
+
+html {
+  color-scheme: light;
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply bg-canvas text-ink antialiased;
+  /* A faint colour wash behind the whole app. */
+  background-image:
+    radial-gradient(900px 500px at 12% -10%, rgb(14 116 144 / 0.07), transparent 60%),
+    radial-gradient(800px 500px at 100% 0%, rgb(79 70 229 / 0.07), transparent 55%);
+  background-attachment: fixed;
+}
+
+::placeholder {
+  color: var(--color-faint);
+}
+
+/* Slim scrollbars that match the dark surfaces. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 /* Model output rendered from Markdown (react-markdown never emits raw HTML). */
 .answer {
-  @apply text-sm leading-relaxed text-slate-800;
+  @apply text-sm leading-relaxed text-ink-2;
 }
 .answer > * + * {
   @apply mt-2;
@@ -25,15 +61,15 @@ body {
   @apply mt-1;
 }
 .answer strong {
-  @apply font-semibold text-slate-900;
+  @apply font-semibold text-ink;
 }
 .answer code {
-  @apply rounded bg-slate-200 px-1 py-0.5 text-xs;
+  @apply rounded bg-ink/10 px-1 py-0.5 text-xs text-ink;
 }
 .answer table {
   @apply w-full border-collapse text-left text-xs;
 }
 .answer th,
 .answer td {
-  @apply border border-slate-300 px-2 py-1;
+  @apply border border-line-strong px-2 py-1;
 }

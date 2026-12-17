@@ -1,9 +1,25 @@
 /** Shapes returned by the DocuMind API (mirrors `backend/app/schemas`). */
 
+/** The role is stored in the database. The UI uses it to choose screens, but the server decides what is allowed. */
+export type Role = "admin" | "employee";
+
 export interface User {
   id: string;
+  name: string;
   email: string;
+  role: Role;
+  department: string | null;
+  is_active: boolean;
   created_at: string;
+}
+
+export interface LoginResult {
+  token: string;
+  role: Role;
+}
+
+export interface AuthConfig {
+  registration_enabled: boolean;
 }
 
 export interface DocumentOut {
@@ -54,6 +70,8 @@ export interface AnswerSource {
   dense_rank: number | null;
   keyword_rank: number | null;
   document_deleted: boolean;
+  /** The viewer can no longer read this document, so the excerpt was removed from the saved answer. */
+  access_revoked: boolean;
 }
 
 export interface RetrievalInfo {
@@ -283,4 +301,155 @@ export interface EvaluationRun {
   created_at: string;
   completed_at: string | null;
   per_question?: EvaluationQuestionResult[] | null;
+}
+
+// ----------------------------------------------------------------------------- admin
+export type Visibility = "company" | "restricted";
+
+export interface Activity {
+  id: string;
+  action: string;
+  message: string;
+  actor_name: string | null;
+  actor_role: string | null;
+  target_label: string | null;
+  created_at: string;
+}
+
+export interface Dashboard {
+  documents_total: number;
+  documents_ready: number;
+  documents_processing: number;
+  documents_failed: number;
+  chunks_total: number;
+  employees_total: number;
+  employees_active: number;
+  questions_total: number;
+  questions_last_7_days: number;
+  recent_activity: Activity[];
+}
+
+export interface EmployeeBrief {
+  id: string;
+  name: string;
+  email: string;
+  department: string | null;
+}
+
+export interface AdminDocument extends DocumentOut {
+  visibility: Visibility;
+  uploaded_by_name: string | null;
+  granted_users: number;
+  granted_departments: number;
+}
+
+export interface AdminDocumentDetail extends AdminDocument {
+  times_cited: number;
+  users: EmployeeBrief[];
+  departments: string[];
+}
+
+export interface AdminUploadResult {
+  filename: string;
+  outcome: "accepted" | "duplicate" | "rejected";
+  document: AdminDocument | null;
+  error: string | null;
+}
+
+export interface Permissions {
+  document_id: string;
+  visibility: Visibility;
+  users: EmployeeBrief[];
+  departments: string[];
+}
+
+export interface Employee {
+  id: string;
+  name: string;
+  email: string;
+  department: string | null;
+  is_active: boolean;
+  created_at: string;
+  last_login_at: string | null;
+  questions_asked: number;
+  accessible_documents: number;
+}
+
+export interface EmployeeList {
+  items: Employee[];
+  total: number;
+  departments: string[];
+}
+
+export interface EmployeeDetail extends Employee {
+  documents: DocumentOut[];
+  recent_questions: number;
+}
+
+export interface EmployeeCreateBody {
+  name: string;
+  email: string;
+  password: string;
+  department: string | null;
+}
+
+export interface EmployeePatchBody {
+  name?: string;
+  department?: string | null;
+  is_active?: boolean;
+  new_password?: string;
+}
+
+export interface DayCount {
+  day: string;
+  questions: number;
+}
+
+export interface Analytics {
+  days: number;
+  questions_total: number;
+  answered: number;
+  unanswered: number;
+  questions_per_day: DayCount[];
+  most_used_documents: { document_id: string; filename: string; citations: number }[];
+  least_used_documents: { document_id: string; filename: string; citations: number }[];
+  most_active_employees: { id: string; name: string; email: string; questions: number; last_active: string | null }[];
+  processing: {
+    ready: number;
+    failed: number;
+    in_progress: number;
+    total_size_bytes: number;
+    total_pages: number;
+    avg_chunks_per_document: number | null;
+  };
+  recent_activity: Activity[];
+  events_considered: number;
+  truncated: boolean;
+}
+
+// ----------------------------------------------------------------------------- employee
+export interface EmployeeDocument {
+  id: string;
+  filename: string;
+  file_type: string;
+  size_bytes: number;
+  page_count: number | null;
+  version: number;
+  updated_at: string;
+  shared_with_you: boolean;
+}
+
+export interface EmployeeDashboard {
+  name: string;
+  department: string | null;
+  accessible_documents: number;
+  questions_asked: number;
+  conversations_total: number;
+  recent_conversations: ConversationOut[];
+}
+
+/** The smallest description of a document the pickers need. */
+export interface PickableDocument {
+  id: string;
+  filename: string;
 }

@@ -5,8 +5,11 @@ import type { Readiness } from "../api/types";
 
 function Dot({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" title={`${label}: ${ok ? "connected" : "unavailable"}`}>
-      <span className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-500" : "bg-rose-500"}`} aria-hidden />
+    <span className="inline-flex items-center gap-1.5 text-xs text-muted" title={`${label}: ${ok ? "connected" : "unavailable"}`}>
+      <span
+        className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400/70" : "bg-rose-400"}`}
+        aria-hidden
+      />
       {label}
     </span>
   );
@@ -33,7 +36,7 @@ export function StatusBar() {
   if (state === null) return null;
   if (state === "down") return <Dot ok={false} label="API" />;
   return (
-    <span className="flex items-center gap-3" aria-label="System status">
+    <span className="flex flex-col gap-1" aria-label="System status">
       <Dot ok label="API" />
       <Dot ok={state.postgres.ok} label="Postgres" />
       <Dot ok={state.qdrant.ok} label="Qdrant" />

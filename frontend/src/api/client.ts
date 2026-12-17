@@ -1,17 +1,32 @@
 import axios, { AxiosError } from "axios";
 
 import type {
+  AdminDocument,
+  AdminDocumentDetail,
+  AdminUploadResult,
+  Analytics,
+  AuthConfig,
   ChatResponse,
   ChunkOut,
   CompareResponse,
   ConversationDetail,
   ConversationOut,
-  DocumentOut,
+  Dashboard,
+  Employee,
+  EmployeeCreateBody,
+  EmployeeDashboard,
+  EmployeeDetail,
+  EmployeeDocument,
+  EmployeeList,
+  EmployeePatchBody,
   EvaluationRun,
   Health,
+  LoginResult,
+  Permissions,
   Readiness,
-  UploadResult,
+  Role,
   User,
+  Visibility,
 } from "./types";
 
 // Relative base URL: the Vite dev server (and the production nginx) proxies `/api` to the backend,
@@ -48,7 +63,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    // An expired or invalid token anywhere logs the user out. A failed *login* is a 401 too, but the
+    // An expired, revoked or invalid token anywhere logs the user out. A failed *login* is a 401 too, but the
     // login form handles that itself (no token is stored yet, so there is nothing to clear).
     if (error.response?.status === 401 && getToken() && onUnauthorized) onUnauthorized();
     return Promise.reject(error);
@@ -66,6 +81,7 @@ export function errorMessage(error: unknown): string {
       if (first?.msg) return first.msg.replace(/^Value error, /, "");
     }
     if (error.response.status === 429) return "Too many requests. Please wait a moment and try again.";
+    if (error.response.status === 403) return "You do not have permission to do that.";
     return `The request failed (${error.response.status}).`;
   }
   if (error instanceof Error) return error.message;
@@ -73,43 +89,131 @@ export function errorMessage(error: unknown): string {
 }
 
 // ----------------------------------------------------------------------------- auth
-export async function register(email: string, password: string): Promise<void> {
-  await api.post("/auth/register", { email, password });
+export async function fetchAuthConfig(): Promise<AuthConfig> {
+  return (await api.get<AuthConfig>("/auth/config")).data;
 }
 
-export async function login(email: string, password: string): Promise<string> {
+/** Public sign-up. It always creates an EMPLOYEE: the request has no role and the server would reject one. */
+export async function register(name: string, email: string, password: string): Promise<void> {
+  await api.post("/auth/register", { name, email, password });
+}
+
+export async function login(email: string, password: string): Promise<LoginResult> {
   const form = new URLSearchParams({ username: email, password });
-  const { data } = await api.post<{ access_token: string }>("/auth/login", form);
-  return data.access_token;
+  const { data } = await api.post<{ access_token: string; role: Role }>("/auth/login", form);
+  return { token: data.access_token, role: data.role };
 }
 
 export async function fetchMe(): Promise<User> {
   return (await api.get<User>("/auth/me")).data;
 }
 
-// ----------------------------------------------------------------------------- documents
-export async function listDocuments(): Promise<DocumentOut[]> {
-  return (await api.get<{ items: DocumentOut[] }>("/documents", { params: { limit: 200 } })).data.items;
+/** Ends every session of this account on the server (the token is revoked), not just this browser tab. */
+export async function logout(): Promise<void> {
+  await api.post("/auth/logout");
 }
 
-export async function uploadDocuments(files: File[]): Promise<UploadResult[]> {
+/** Returns a fresh token: changing the password signs out all the other sessions. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<string> {
+  const { data } = await api.post<{ access_token: string }>("/auth/change-password", {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+  return data.access_token;
+}
+
+// ----------------------------------------------------------------------------- admin: dashboard and analytics
+export async function fetchDashboard(): Promise<Dashboard> {
+  return (await api.get<Dashboard>("/admin/dashboard")).data;
+}
+
+export async function fetchAnalytics(days: number): Promise<Analytics> {
+  return (await api.get<Analytics>("/admin/analytics", { params: { days } })).data;
+}
+
+// ----------------------------------------------------------------------------- admin: documents
+export interface AdminDocumentFilters {
+  q?: string;
+  status?: string;
+}
+
+export async function adminListDocuments(filters: AdminDocumentFilters = {}): Promise<AdminDocument[]> {
+  const params = { limit: 200, q: filters.q || undefined, status: filters.status || undefined };
+  return (await api.get<{ items: AdminDocument[] }>("/admin/documents", { params })).data.items;
+}
+
+export async function adminGetDocument(id: string): Promise<AdminDocumentDetail> {
+  return (await api.get<AdminDocumentDetail>(`/admin/documents/${id}`)).data;
+}
+
+export async function adminUploadDocuments(files: File[], visibility: Visibility): Promise<AdminUploadResult[]> {
   const form = new FormData();
   files.forEach((file) => form.append("files", file));
-  const { data } = await api.post<{ results: UploadResult[] }>("/documents/upload", form, { timeout: 120_000 });
+  form.append("visibility", visibility);
+  const { data } = await api.post<{ results: AdminUploadResult[] }>("/admin/documents/upload", form, { timeout: 120_000 });
   return data.results;
 }
 
-export async function deleteDocument(id: string): Promise<void> {
-  await api.delete(`/documents/${id}`);
+export async function adminDeleteDocument(id: string): Promise<void> {
+  await api.delete(`/admin/documents/${id}`, { timeout: 60_000 });
 }
 
-export async function listChunks(id: string): Promise<ChunkOut[]> {
-  return (await api.get<{ items: ChunkOut[] }>(`/documents/${id}/chunks`, { params: { limit: 200 } })).data.items;
+export async function adminReprocessDocument(id: string): Promise<void> {
+  await api.post(`/admin/documents/${id}/reprocess`);
+}
+
+export async function adminListChunks(id: string): Promise<ChunkOut[]> {
+  return (await api.get<{ items: ChunkOut[] }>(`/admin/documents/${id}/chunks`, { params: { limit: 200 } })).data.items;
+}
+
+export async function getPermissions(id: string): Promise<Permissions> {
+  return (await api.get<Permissions>(`/admin/documents/${id}/permissions`)).data;
+}
+
+/** Replaces the COMPLETE access list of a document. */
+export async function setPermissions(
+  id: string,
+  body: { visibility: Visibility; user_ids: string[]; departments: string[] },
+): Promise<Permissions> {
+  return (await api.post<Permissions>(`/admin/documents/${id}/permissions`, body)).data;
+}
+
+// ----------------------------------------------------------------------------- admin: employees
+export interface EmployeeFilters {
+  q?: string;
+  department?: string;
+  active?: boolean;
+}
+
+export async function listEmployees(filters: EmployeeFilters = {}): Promise<EmployeeList> {
+  const params = { limit: 200, q: filters.q || undefined, department: filters.department || undefined, active: filters.active };
+  return (await api.get<EmployeeList>("/admin/employees", { params })).data;
+}
+
+export async function getEmployee(id: string): Promise<EmployeeDetail> {
+  return (await api.get<EmployeeDetail>(`/admin/employees/${id}`)).data;
+}
+
+export async function createEmployee(body: EmployeeCreateBody): Promise<Employee> {
+  return (await api.post<Employee>("/admin/employees", body)).data;
+}
+
+export async function updateEmployee(id: string, body: EmployeePatchBody): Promise<Employee> {
+  return (await api.patch<Employee>(`/admin/employees/${id}`, body)).data;
+}
+
+// ----------------------------------------------------------------------------- employee
+export async function fetchEmployeeDashboard(): Promise<EmployeeDashboard> {
+  return (await api.get<EmployeeDashboard>("/employee/dashboard")).data;
+}
+
+export async function listMyDocuments(q?: string): Promise<EmployeeDocument[]> {
+  return (await api.get<{ items: EmployeeDocument[] }>("/employee/documents", { params: { limit: 200, q: q || undefined } })).data.items;
 }
 
 // ----------------------------------------------------------------------------- conversations
 export async function listConversations(): Promise<ConversationOut[]> {
-  return (await api.get<{ items: ConversationOut[] }>("/conversations", { params: { limit: 200 } })).data.items;
+  return (await api.get<{ items: ConversationOut[] }>("/employee/conversations", { params: { limit: 200 } })).data.items;
 }
 
 export async function createConversation(): Promise<ConversationOut> {
@@ -117,7 +221,7 @@ export async function createConversation(): Promise<ConversationOut> {
 }
 
 export async function getConversation(id: string): Promise<ConversationDetail> {
-  return (await api.get<ConversationDetail>(`/conversations/${id}`)).data;
+  return (await api.get<ConversationDetail>(`/employee/conversations/${id}`)).data;
 }
 
 export async function renameConversation(id: string, title: string): Promise<ConversationOut> {
@@ -125,7 +229,7 @@ export async function renameConversation(id: string, title: string): Promise<Con
 }
 
 export async function deleteConversation(id: string): Promise<void> {
-  await api.delete(`/conversations/${id}`);
+  await api.delete(`/employee/conversations/${id}`);
 }
 
 // ----------------------------------------------------------------------------- stateless answers, comparison
@@ -149,7 +253,7 @@ export async function fetchReadiness(): Promise<Readiness> {
   return res.data;
 }
 
-// ----------------------------------------------------------------------------- evaluation
+// ----------------------------------------------------------------------------- evaluation (administrators)
 export async function startEvaluation(includeGeneration: boolean): Promise<EvaluationRun> {
   return (await api.post<EvaluationRun>("/evaluation/runs", { include_generation: includeGeneration })).data;
 }

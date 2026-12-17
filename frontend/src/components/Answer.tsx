@@ -31,7 +31,7 @@ export function Answer({ text, sourceIds, activeId, onCite }: Props) {
                 onClick={() => onCite?.(id)}
                 aria-label={`Show source ${id}`}
                 className={`mx-0.5 inline-flex h-5 min-w-5 -translate-y-px items-center justify-center rounded-md px-1 text-[11px] font-semibold transition ${
-                  activeId === id ? "bg-indigo-600 text-white" : "bg-indigo-100 text-indigo-800 hover:bg-indigo-200"
+                  activeId === id ? "bg-accent text-canvas" : "bg-accent/10 text-accent hover:bg-accent/20"
                 }`}
               >
                 {id}

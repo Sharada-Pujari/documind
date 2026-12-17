@@ -1,8 +1,9 @@
-import type { DocumentOut } from "../api/types";
+import type { PickableDocument } from "../api/types";
 
 interface Props {
-  documents: DocumentOut[];
-  /** `null` means "all of my documents"; an array is an explicit selection (empty = none). */
+  /** Only documents that can be searched (processed ones). */
+  documents: PickableDocument[];
+  /** `null` means "all of the documents"; an array is an explicit selection (empty = none). */
   selected: string[] | null;
   onChange: (selected: string[] | null) => void;
   /** Comparison needs an explicit selection, so "all" is not offered. */
@@ -12,7 +13,7 @@ interface Props {
 }
 
 export function DocumentPicker({ documents, selected, onChange, allowAll = true, loading = false }: Props) {
-  const ready = documents.filter((d) => d.status === "ready");
+  const ready = documents;
   const isSelected = (id: string) => (selected === null ? true : selected.includes(id));
 
   const toggle = (id: string) => {
@@ -22,31 +23,31 @@ export function DocumentPicker({ documents, selected, onChange, allowAll = true,
   };
 
   if (loading) {
-    return <p className="text-sm text-slate-500">Loading your documents...</p>;
+    return <p className="text-sm text-muted">Loading documents...</p>;
   }
   if (ready.length === 0) {
-    return <p className="text-sm text-slate-500">No documents are ready yet. Upload some on the Documents page.</p>;
+    return <p className="text-sm text-muted">No documents are ready yet. Upload some on the Documents page.</p>;
   }
   return (
     <div className="space-y-1.5">
       {allowAll && (
-        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-2">
           <input
             type="checkbox"
-            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+            className="h-4 w-4 rounded border-line-strong accent-[var(--color-accent)]"
             checked={selected === null}
             onChange={(e) => onChange(e.target.checked ? null : [])}
           />
-          All my documents ({ready.length})
+          All documents ({ready.length})
         </label>
       )}
       <ul className="max-h-48 space-y-1 overflow-y-auto pr-1">
         {ready.map((doc) => (
           <li key={doc.id}>
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-2">
               <input
                 type="checkbox"
-                className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                className="h-4 w-4 rounded border-line-strong accent-[var(--color-accent)]"
                 checked={isSelected(doc.id)}
                 onChange={() => toggle(doc.id)}
               />

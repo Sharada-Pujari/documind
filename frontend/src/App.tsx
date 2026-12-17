@@ -1,71 +1,82 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-import { StatusBar } from "./components/StatusBar";
+import type { User } from "./api/types";
+import { AppShell } from "./components/AppShell";
 import { Spinner } from "./components/ui";
-import { ChatPage } from "./pages/ChatPage";
+import { resolveRoute, type ParsedHash } from "./lib/routes";
+import { AdminAnalyticsPage } from "./pages/admin/AnalyticsPage";
+import { AdminDocumentsPage } from "./pages/admin/DocumentsPage";
+import { AdminEmployeesPage } from "./pages/admin/EmployeesPage";
+import { AdminOverviewPage } from "./pages/admin/OverviewPage";
+import { AdminSettingsPage } from "./pages/admin/SettingsPage";
 import { ComparePage } from "./pages/ComparePage";
-import { DocumentsPage } from "./pages/DocumentsPage";
+import { EmployeeChatPage } from "./pages/employee/ChatPage";
+import { EmployeeDocumentsPage } from "./pages/employee/DocumentsPage";
+import { EmployeeHistoryPage } from "./pages/employee/HistoryPage";
+import { EmployeeOverviewPage } from "./pages/employee/OverviewPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ProfilePage } from "./pages/ProfilePage";
 import { AuthProvider, useAuth } from "./state/auth";
 
-const PAGES = [
-  { id: "chat", label: "Chat" },
-  { id: "documents", label: "Documents" },
-  { id: "compare", label: "Compare" },
-  { id: "evaluation", label: "Evaluation" },
-] as const;
-type PageId = (typeof PAGES)[number]["id"];
-
-function currentPage(): PageId {
-  const hash = window.location.hash.replace(/^#\/?/, "");
-  return PAGES.find((p) => p.id === hash)?.id ?? "chat";
-}
-
-function Shell() {
-  const { user, signOut } = useAuth();
-  const [page, setPage] = useState<PageId>(currentPage);
-
-  // The hash keeps the page across a refresh and makes the browser's back button work.
+/** The current address resolved against the signed-in role. An address the role may not open is replaced (not
+ *  just hidden) by that role's home page, so back/forward and typed URLs cannot reach another role's screens. */
+function useRoute(user: User): ParsedHash {
+  const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
-    const onHash = () => setPage(currentPage());
+    const onHash = () => setHash(window.location.hash);
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+  const resolved = resolveRoute(hash, user.role);
+  useEffect(() => {
+    if (resolved.redirected) window.location.replace(`#${resolved.path}`);
+  }, [resolved.redirected, resolved.path]);
+  return resolved;
+}
 
+function page(user: User, route: ParsedHash): ReactNode {
+  if (user.role === "admin") {
+    switch (route.path) {
+      case "/admin/overview":
+        return <AdminOverviewPage />;
+      case "/admin/documents":
+        return <AdminDocumentsPage />;
+      case "/admin/employees":
+        return <AdminEmployeesPage />;
+      case "/admin/analytics":
+        return <AdminAnalyticsPage />;
+      case "/admin/compare":
+        return <ComparePage />;
+      case "/admin/evaluation":
+        return <EvaluationPage />;
+      case "/admin/settings":
+        return <AdminSettingsPage />;
+    }
+    return null;
+  }
+  switch (route.path) {
+    case "/employee/overview":
+      return <EmployeeOverviewPage user={user} />;
+    case "/employee/chat":
+      return <EmployeeChatPage params={route.params} />;
+    case "/employee/documents":
+      return <EmployeeDocumentsPage />;
+    case "/employee/history":
+      return <EmployeeHistoryPage />;
+    case "/employee/profile":
+      return <ProfilePage />;
+  }
+  return null;
+}
+
+function Shell({ user }: { user: User }) {
+  const { signOut } = useAuth();
+  const route = useRoute(user);
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-8">
-      <header className="flex flex-wrap items-center gap-4 py-4">
-        <span className="text-lg font-semibold tracking-tight">DocuMind AI</span>
-        <nav aria-label="Main" className="flex gap-1">
-          {PAGES.map((p) => (
-            <a
-              key={p.id}
-              href={`#/${p.id}`}
-              aria-current={page === p.id ? "page" : undefined}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                page === p.id ? "bg-indigo-100 text-indigo-800" : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {p.label}
-            </a>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-4">
-          <StatusBar />
-          <span className="hidden text-sm text-slate-600 sm:inline">{user?.email}</span>
-          <button type="button" onClick={signOut} className="text-sm font-medium text-slate-600 hover:text-slate-900">
-            Sign out
-          </button>
-        </div>
-      </header>
-      <main>
-        {page === "chat" && <ChatPage />}
-        {page === "documents" && <DocumentsPage />}
-        {page === "compare" && <ComparePage />}
-        {page === "evaluation" && <EvaluationPage />}
-      </main>
-    </div>
+    <AppShell user={user} path={route.path} onSignOut={() => void signOut()}>
+      {page(user, route)}
+    </AppShell>
   );
 }
 
@@ -78,7 +89,7 @@ function Gate() {
       </div>
     );
   }
-  return user ? <Shell /> : <LoginPage />;
+  return user ? <Shell user={user} /> : <LoginPage />;
 }
 
 export default function App() {
