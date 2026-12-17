@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -14,6 +15,7 @@ from app.database.postgres import get_db
 from app.models.user import User
 from app.services.bm25_service import KeywordSearcher, get_keyword_searcher
 from app.services.embedding_service import Embedder, get_embedder
+from app.services.llm_service import LLMClient, get_llm_client
 from app.services.reranker_service import Reranker, get_reranker
 from app.services.user_service import get_user
 from app.services.vector_store_service import VectorStore, get_vector_store
@@ -26,6 +28,12 @@ def provide_embedder(settings: Settings = Depends(get_settings)) -> Embedder:
 def provide_vector_store(settings: Settings = Depends(get_settings)) -> VectorStore:
     """Overridable in tests with an in-memory Qdrant."""
     return get_vector_store(settings)
+
+
+def provide_llm_factory(settings: Settings = Depends(get_settings)) -> Callable[[], LLMClient]:
+    """A callable rather than a client: the model is only needed if the evidence gate passes, so a
+    missing API key must not break requests that never reach it. Overridable in tests."""
+    return lambda: get_llm_client(settings)
 
 
 def provide_reranker(settings: Settings = Depends(get_settings)) -> Reranker:
