@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.ratelimit import RateLimits
-from app.core.security import decode_access_token
+from app.core.security import decode_claims
 from app.database.postgres import get_db
-from app.models.user import User
+from app.models.user import Role, User
 from app.services.answer_cache import AnswerCache
 from app.services.bm25_service import KeywordSearcher, get_keyword_searcher
 from app.services.embedding_service import Embedder, get_embedder
@@ -81,14 +81,31 @@ def get_current_user(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> User:
-    subject = decode_access_token(token, settings)
-    if subject is None:
+    claims = decode_claims(token, settings)
+    if claims is None:
         raise _CREDENTIALS_ERROR
+    subject, token_version = claims
     try:
         user_id = uuid.UUID(subject)
     except ValueError:
         raise _CREDENTIALS_ERROR from None
+    # The user, their role and their active flag come from the DATABASE on every request. The token only proves
+    # who the caller is; it never says what they are allowed to do.
     user = get_user(db, user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or token_version != (user.token_version or 0):
         raise _CREDENTIALS_ERROR
+    return user
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    """Gate for every ``/api/admin`` endpoint."""
+    if user.role != Role.ADMIN.value:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Administrator access is required.")
+    return user
+
+
+def require_employee(user: User = Depends(get_current_user)) -> User:
+    """Gate for the ``/api/employee`` endpoints (personal dashboard, library and chat)."""
+    if user.role != Role.EMPLOYEE.value:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This area is for employee accounts.")
     return user

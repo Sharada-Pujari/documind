@@ -33,15 +33,20 @@ def burn_password_check(password: str) -> None:
     verify_password(password, _DUMMY_HASH)
 
 
-def create_access_token(subject: str, settings: Settings, expires_delta: timedelta | None = None) -> str:
+def create_access_token(
+    subject: str, settings: Settings, expires_delta: timedelta | None = None, token_version: int = 0
+) -> str:
+    """Sign a short-lived access token. It carries only the user id and the account's token version: the
+    role is deliberately NOT in the token, it is read from the database on every request, so a demotion or a
+    deactivation takes effect immediately and a forged or stale claim can never grant privileges."""
     now = utcnow()
     expires = now + (expires_delta or timedelta(minutes=settings.access_token_expire_minutes))
-    payload = {"sub": subject, "iat": now, "exp": expires}
+    payload = {"sub": subject, "iat": now, "exp": expires, "tv": token_version}
     return jwt.encode(payload, settings.app_secret_key.get_secret_value(), algorithm=settings.jwt_algorithm)
 
 
-def decode_access_token(token: str, settings: Settings) -> str | None:
-    """Return the token subject, or ``None`` for any invalid/expired/tampered token."""
+def decode_claims(token: str, settings: Settings) -> tuple[str, int] | None:
+    """Return ``(subject, token_version)``, or ``None`` for any invalid/expired/tampered token."""
     try:
         payload = jwt.decode(
             token,
@@ -52,4 +57,13 @@ def decode_access_token(token: str, settings: Settings) -> str | None:
     except jwt.PyJWTError:
         return None
     subject = payload.get("sub")
-    return subject if isinstance(subject, str) else None
+    version = payload.get("tv", 0)
+    if not isinstance(subject, str) or not isinstance(version, int) or isinstance(version, bool):
+        return None
+    return subject, version
+
+
+def decode_access_token(token: str, settings: Settings) -> str | None:
+    """Return the token subject, or ``None`` for any invalid/expired/tampered token."""
+    claims = decode_claims(token, settings)
+    return claims[0] if claims else None

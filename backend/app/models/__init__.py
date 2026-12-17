@@ -4,9 +4,22 @@ Importing every model here guarantees they are registered on ``Base.metadata`` b
 Alembic or ``create_all`` inspects it.
 """
 
+from app.models.audit import AuditEvent
 from app.models.conversation import Conversation, Message
-from app.models.document import Chunk, Document, DocumentStatus
+from app.models.document import Chunk, Document, DocumentPermission, DocumentStatus, Visibility
 from app.models.evaluation import EvaluationRun
-from app.models.user import User
+from app.models.user import Role, User
 
-__all__ = ["Chunk", "Conversation", "Document", "DocumentStatus", "EvaluationRun", "Message", "User"]
+__all__ = [
+    "AuditEvent",
+    "Chunk",
+    "Conversation",
+    "Document",
+    "DocumentPermission",
+    "DocumentStatus",
+    "EvaluationRun",
+    "Message",
+    "Role",
+    "User",
+    "Visibility",
+]
