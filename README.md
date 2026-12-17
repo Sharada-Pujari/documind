@@ -2,7 +2,23 @@
 
 An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT files, ask questions in natural language, and get answers grounded in your documents, with source names, page numbers and excerpts. If the documents don't contain the answer, the system says so instead of guessing.
 
-> **Status:** under active development, built phase by phase. See [docs/PLAN.md](docs/PLAN.md) for the architecture and roadmap. This README is expanded as each phase lands.
+> **Status:** all ten planned phases are implemented and tested. One thing is **not** verified: no real Gemini/OpenAI key has been used, so live model behaviour (answer quality, the model's own refusals, LLM-judged metrics) is untested. Everything else (ingestion, retrieval, reranking, the evidence gate, streaming plumbing, the UI, evaluation of retrieval, security controls, the Docker stack) was run for real. Details: [docs/PLAN.md](docs/PLAN.md) (architecture and roadmap) and [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md) (why each choice, trade-offs, interview Q&A).
+
+## Architecture
+
+```
+Browser (React SPA)
+   |  one origin: /api/*   (nginx serves the UI and proxies the API; SSE passes through unbuffered)
+   v
+FastAPI backend ----> PostgreSQL   source of truth: users, documents, chunks, conversations, evaluation runs
+        |
+        +-----------> Qdrant       rebuildable vector index (every point carries owner_id / document_id)
+        |
+        +-----------> LLM API      Gemini / OpenAI / OpenAI-compatible; key only from the environment
+```
+
+Ingest: validate, hash, extract, clean, chunk, embed, store (background task).
+Query: condense follow-up, dense + BM25 retrieval fused with RRF, cross-encoder rerank, evidence gate, grounded prompt, LLM, citation validation.
 
 ## Current state
 
@@ -17,11 +33,33 @@ An intelligent, RAG-based document research assistant. Upload PDF, DOCX and TXT 
 | 7. Conversations, follow-up rewriting, streaming, document comparison | **done** |
 | 8. React frontend: chat with streaming, history, citations, document filter, comparison | **done** |
 | 9. Evaluation (retrieval, context, evidence gate, answer quality) and security hardening | **done** (answer-quality metrics need a real model: not yet run) |
-| 10. Docker, CI, final documentation | planned |
+| 10. Docker (backend + nginx frontend), CI, design documentation | **done** |
 
 What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. On top of that: **conversations** with follow-up questions, **streamed** answers, **document comparison**, a **React interface** for all of it, an **evaluation dashboard**, and an answer cache, rate limits and security headers.
 
-## Quick start (local development)
+## Quick start: everything in Docker
+
+Requirements: Docker only.
+
+```powershell
+copy .env.example .env          # then set LLM_API_KEY (and LLM_PROVIDER / LLM_MODEL) to get real answers
+docker compose up --build       # first build downloads CPU-only PyTorch (a few minutes)
+```
+
+Open **http://localhost:8080**, create an account, upload files from `sample_docs/`, and ask questions. On first start the backend downloads the two small models (embedder ~130 MB, reranker ~90 MB) into the `hf_cache` volume in the background, so the very first upload or question may wait for that to finish.
+
+| Service | Host address | Notes |
+|---|---|---|
+| Frontend (nginx) | `127.0.0.1:8080` (`FRONTEND_PORT`) | serves the UI and proxies `/api`; strict CSP; runs as non-root |
+| Backend (FastAPI) | `127.0.0.1:8000` (`BACKEND_PORT`) | runs migrations on start; healthcheck verifies PostgreSQL and Qdrant |
+| PostgreSQL | `127.0.0.1:5442` (`POSTGRES_PORT`) | named volume |
+| Qdrant | `127.0.0.1:6333` | named volume |
+
+Everything is published on loopback only. Without `LLM_API_KEY`, retrieval, search and the evidence-gate refusals work; questions that need a model answer return `503`. For anything other than your own machine set `APP_ENV=production` (it refuses the placeholder secret and hides `/docs`) and put TLS in front.
+
+Verified on this stack: security headers on the UI and the API, SPA deep links, long-cached hashed assets, upload and ingestion inside the container, streamed answers arriving token by token through nginx, the evaluation run, and zero CSP violations while using chat and the evaluation page.
+
+## Quick start (local development, hot reload)
 
 Requirements: Python 3.12, Node 20+, Docker (for PostgreSQL and Qdrant).
 
@@ -299,7 +337,7 @@ Evidence gate at -8.0 (both runs): refusal precision **1.00**, refusal recall **
 - A per-e-mail login limit means someone can make a known account wait up to a minute to log in. That is the price of capping guessing from many addresses.
 - TLS is not handled by the app; terminate HTTPS in front of it.
 
-## API (Phase 2)
+## API
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -333,9 +371,14 @@ cd backend
 
 Unit tests run on in-memory SQLite and an in-memory Qdrant, and generate real PDF and DOCX files with PyMuPDF/python-docx. A fast fake embedder is used for pipeline tests; tests marked `model` load the real BGE model (downloaded on first run, ~130 MB) and check real semantic retrieval. Skip them with `pytest -m "not model"`. The migration and the live flow (Postgres + Qdrant + the real model, including vector counts, search, isolation and deletion) are verified by `scripts.smoke_test` against a running backend.
 
+The same suite (without the `model` tests) plus the frontend typecheck, tests and build run in GitHub Actions on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)); no model download or API key is needed there. Frontend: `cd frontend; npm test`.
+
 Sample documents in `sample_docs/` are generated by `python -m scripts.make_sample_docs` (two versions of a leave policy with deliberately different numbers, reused later for comparison and evaluation).
 
 ## Troubleshooting
+
+**`docker compose up` fails with "port is already allocated" for 8000 or 8080**
+A local dev server already owns that port. Pick other host ports: `$env:BACKEND_PORT="8001"; $env:FRONTEND_PORT="8081"; docker compose up --build` (or put them in `.env`). The containers still use 8000/8080 internally.
 
 **`ports are not available ... bind: An attempt was made to access a socket in a way forbidden by its access permissions`**
 Something else already owns that host port (typically a PostgreSQL installed natively on Windows, on 5432/5433), or Windows has reserved it. Check with `Get-NetTCPConnection -State Listen | Where LocalPort -eq 5432` and `netsh interface ipv4 show excludedportrange protocol=tcp`. DocuMind publishes Postgres on host port **5442** by default to avoid this. To change it, set `POSTGRES_PORT` and the port inside `DATABASE_URL` in `.env` to the same value.
