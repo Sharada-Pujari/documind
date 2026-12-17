@@ -34,8 +34,11 @@ Query: condense follow-up, dense + BM25 retrieval fused with RRF, cross-encoder 
 | 8. React frontend: chat with streaming, history, citations, document filter, comparison | **done** |
 | 9. Evaluation (retrieval, context, evidence gate, answer quality) and security hardening | **done** (answer-quality metrics need a real model: not yet run) |
 | 10. Docker (backend + nginx frontend), CI, design documentation | **done** |
+| 11. Roles: Admin and Employee, one login, role-based dashboards, document-level permissions, audit log | **done** (see "Roles, permissions and dashboards") |
 
-What works today: register/log in (JWT), upload PDF/DOCX/TXT (several at once), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete documents, strict per-user isolation, and **search your documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. On top of that: **conversations** with follow-up questions, **streamed** answers, **document comparison**, a **React interface** for all of it, an **evaluation dashboard**, and an answer cache, rate limits and security headers.
+> **Phase 11 changed the model.** Earlier phases were "every user owns private documents". Now the library is **company-wide**: **admins** upload and manage documents and employees; **employees** can only read and ask questions about documents an admin has shared with them. Sections below that talk about "your documents" describe the retrieval pipeline, which is unchanged; who may see which document is described in the Roles section.
+
+What works today: log in once (JWT) and land on the Admin or Employee dashboard, upload PDF/DOCX/TXT (several at once, admins), duplicate detection, background processing with live status, inspect the resulting chunks, list/delete/reprocess documents, per-document permissions, and **search documents three ways** (by meaning, by exact words, or hybrid with reranking) with page citations, per-chunk provenance and per-stage timings. And **ask questions** (`POST /api/chat`): the answer is generated only from your retrieved excerpts, cites them as `[1]`, `[2]`, returns document names, pages and excerpts, and refuses with "insufficient evidence" instead of guessing. On top of that: **conversations** with follow-up questions, **streamed** answers, **document comparison**, a **React interface** for all of it, an **evaluation dashboard**, and an answer cache, rate limits and security headers.
 
 ## Quick start: everything in Docker
 
@@ -46,7 +49,7 @@ copy .env.example .env          # then set LLM_API_KEY (and LLM_PROVIDER / LLM_M
 docker compose up --build       # first build downloads CPU-only PyTorch (a few minutes)
 ```
 
-Open **http://localhost:8080**, create an account, upload files from `sample_docs/`, and ask questions. On first start the backend downloads the two small models (embedder ~130 MB, reranker ~90 MB) into the `hf_cache` volume in the background, so the very first upload or question may wait for that to finish.
+Open **http://localhost:8080**. There is no built-in account: create the first admin once (see "Creating the first admin" below), sign in with it, upload files from `sample_docs/`, create an employee, share the documents with that employee, and ask questions as the employee. On first start the backend downloads the two small models (embedder ~130 MB, reranker ~90 MB) into the `hf_cache` volume in the background, so the very first upload or question may wait for that to finish.
 
 | Service | Host address | Notes |
 |---|---|---|
@@ -90,11 +93,10 @@ Database schema changes are versioned with Alembic (`backend/alembic/versions`).
 ## Try it: upload a document (Swagger UI)
 
 1. Open http://localhost:8000/docs.
-2. `POST /api/auth/register` with an e-mail and a password of 8+ characters.
-3. Click **Authorize** (top right), enter the e-mail as *username* and your password, and confirm.
-4. `POST /api/documents/upload`, choose files from `sample_docs/` (e.g. both `hr_leave_policy_*.pdf`), and execute. You get `202 Accepted` immediately.
-5. `GET /api/documents` (or `/{id}/status`) until `status` is `ready`. A file that cannot be processed ends as `failed` with an `error_message`.
-6. `GET /api/documents/{id}/chunks` shows exactly how the text was cleaned and split: page range, section and size of every chunk.
+2. Create an admin (see "Creating the first admin"); then click **Authorize** (top right), enter the e-mail as *username* and the password, and confirm.
+3. `POST /api/admin/documents/upload`, choose files from `sample_docs/` (e.g. both `hr_leave_policy_*.pdf`), and execute. You get `202 Accepted` immediately.
+4. `GET /api/admin/documents` (or `/{id}`) until `status` is `ready`. A file that cannot be processed ends as `failed` with an `error_message`.
+5. `GET /api/admin/documents/{id}/chunks` shows exactly how the text was cleaned and split: page range, section and size of every chunk.
 
 Or run the scripted version against a running backend: `cd backend && .\.venv\Scripts\python.exe -m scripts.smoke_test`.
 
@@ -250,6 +252,8 @@ question --> hybrid retrieval (Phase 5) --> EVIDENCE GATE --> grounded prompt --
 
 ## The React frontend (Phase 8)
 
+> The table below is the Phase 8 single-user UI. Since Phase 11 the same pieces are split into role-based dashboards (`src/pages/admin/*`, `src/pages/employee/*`); see "Roles, permissions and dashboards". The role guard in `src/lib/routes.ts` only decides which page to show; the server enforces every permission.
+
 Run it with `cd frontend; npm install; npm run dev` (http://127.0.0.1:5173). Vite proxies `/api` to the backend on `127.0.0.1:8000`, so there is no CORS configuration and the browser only ever talks to one origin.
 
 | Page | What it does |
@@ -333,34 +337,70 @@ Evidence gate at -8.0 (both runs): refusal precision **1.00**, refusal recall **
 **Known limits** (so nobody assumes more protection than exists):
 - The cache and the rate limiter are **in-process**. With several workers each has its own copy, so the effective limit is multiplied and a cache hit on one worker is a miss on another. A shared store (Redis) is the production fix.
 - The JWT is kept in `sessionStorage`, so injected script could read it. The defences are that the UI never renders raw HTML (answers are Markdown with HTML disabled) and, when served through the bundled nginx, a strict Content-Security-Policy.
-- There is no e-mail verification, password reset, account lockout (only rate limits) or token revocation; tokens simply expire.
+- There is no e-mail verification, self-service "forgot password" or account lockout (only rate limits). Tokens can be revoked (logout, password change, deactivation) but otherwise expire after `ACCESS_TOKEN_EXPIRE_MINUTES`; an admin resets a forgotten password.
 - A per-e-mail login limit means someone can make a known account wait up to a minute to log in. That is the price of capping guessing from many addresses.
 - TLS is not handled by the app; terminate HTTPS in front of it.
 
+## Roles, permissions and dashboards (Phase 11)
+
+One sign-in page; the server decides where you land. The **role is stored in the database** (`users.role`) and re-read on every request. It is not in the token and never comes from the browser, so editing local storage or a JWT cannot make anyone an admin.
+
+| | Admin | Employee |
+|---|---|---|
+| Documents | upload (several at once), list, details, chunks, reprocess, delete, share | read the ones shared with them, search, details; **no** upload/change/delete |
+| People | create employees, edit, set department, reset password, activate/deactivate | edit own profile and password |
+| Ask questions | yes (all documents) | yes, **only over documents they may read** |
+| Dashboards | Overview, Documents, Employees, Analytics, Compare, Evaluation, Settings | Overview, AI Document Chat, My Documents, Chat History, Profile |
+
+**Creating the first admin** (nothing is hard-coded; no default account exists):
+
+```powershell
+cd backend
+$env:ADMIN_PASSWORD = "choose-a-long-password"     # 12+ characters; omit to be prompted
+.\.venv\Scripts\python.exe -m scripts.create_admin --email you@example.com --name "Your Name"
+# --promote turns an existing employee account into an admin
+```
+
+Public registration (`ALLOW_REGISTRATION`, default **false** in `.env.example`) can only ever create employees. Further admins are made with the command above.
+
+**Who can read which document** (`services/access_service.py`, the single place that decides):
+- Admin: every document. Employee: only documents with status `ready` **and** either visibility `company`, or a grant to their user id or their department (case-insensitive). Admins edit grants in the document drawer ("Who can read it") or per employee.
+- **Enforced before retrieval.** `resolve_scope` turns the user into an explicit list of readable document ids, which is applied as a filter on the vector search (Qdrant `MatchAny`), the keyword index and the reranker input. Restricted text is never retrieved and then hidden; it is never fetched. A document id the user cannot read returns the same `404` as one that does not exist.
+- One RAG pipeline serves both roles. The employee chat endpoints and `/api/conversations/*` call the same service with a different scope.
+- Revoking access takes effect immediately: cached answers are keyed by the user's readable-document fingerprint, and old conversation sources for a document that is no longer readable are shown as "access revoked" with the excerpt removed.
+- Sessions: Argon2id password hashes; JWT (HS256) with `sub`, `iat`, `exp` and a `tv` (token version). Logout, password change, reset and deactivation bump the version, so existing tokens stop working at once. Login errors are generic (no account enumeration).
+- Audit log (`audit_events`): sign-ins, document and permission changes, employee changes, questions asked (never the question text). Dashboard activity and Analytics are computed from it and from the document/chunk tables; nothing is made up, and a number that is not collected is not shown.
+
+**Upgrading from an older database** (`alembic upgrade head`, migration `0004`): every existing user becomes an **employee** (nobody is promoted automatically: run `scripts.create_admin --promote` for the account that should be the admin), every existing document becomes `restricted` (admins only until shared), identical files uploaded by different users collapse into one, and documents are marked `failed` with their chunks removed because the vector payload changed. Use **Reprocess** on each document. Vectors written by the old version stay in Qdrant but are never matched (the filter no longer selects them); delete the collection if you want them gone.
+
 ## API
 
-| Method | Path | Purpose |
-|---|---|---|
-| POST | `/api/auth/register` | Create an account |
-| POST | `/api/auth/login` | OAuth2 password form (`username` = e-mail) returns a bearer token |
-| GET | `/api/auth/me` | Current user |
-| POST | `/api/documents/upload` | Upload one or more files (202; per-file result: `accepted`, `duplicate`, `rejected`) |
-| GET | `/api/documents` | List your documents (`limit`, `offset`) |
-| GET | `/api/documents/{id}` | Document details |
-| GET | `/api/documents/{id}/status` | Processing status and error message |
-| GET | `/api/documents/{id}/chunks` | Inspect the stored chunks |
-| POST | `/api/search` | Retrieve chunks: `semantic`, `keyword` or `hybrid` (RRF + rerank), optional `top_k`, `document_ids`, `rerank` |
-| POST | `/api/chat` | Grounded, cited answer from your documents, or an "insufficient evidence" refusal (`question`, optional `document_ids`, `top_k`) |
-| POST/GET | `/api/conversations` | Create / list conversations |
-| GET/PATCH/DELETE | `/api/conversations/{id}` | Open (with all messages), rename, delete |
-| POST | `/api/conversations/{id}/messages` | Ask inside a conversation (follow-ups are rewritten); saves both turns |
-| POST | `/api/conversations/{id}/messages/stream` | Same, as server-sent events |
-| POST | `/api/compare` | Compare 2+ of your documents on a topic, each gated on its own |
-| POST | `/api/evaluation/runs` | Start an evaluation of the pipeline on your documents (202; runs in the background) |
-| GET | `/api/evaluation/runs`, `/api/evaluation/runs/{id}` | List runs / one run with per-question detail |
-| DELETE | `/api/documents/{id}` | Delete the document, its vectors, its chunks and its file |
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET | `/api/auth/config` | public | Whether the sign-in page should offer "Create account" |
+| POST | `/api/auth/register` | public, if enabled | Create an **employee** account |
+| POST | `/api/auth/login` | public | OAuth2 password form (`username` = e-mail); returns a bearer token and the role |
+| GET | `/api/auth/me` | any | Current user |
+| POST | `/api/auth/logout` | any | Revoke all of this user's tokens |
+| POST | `/api/auth/change-password` | any | Change password; returns a fresh token |
+| GET | `/api/admin/dashboard`, `/api/admin/analytics` | admin | Real counts, recent activity, usage over time |
+| POST | `/api/admin/documents/upload` | admin | Upload one or more files (202; per-file result: `accepted`, `duplicate`, `rejected`) |
+| GET | `/api/admin/documents`, `/{id}`, `/{id}/status`, `/{id}/chunks` | admin | List (filters), details, processing status, stored chunks |
+| POST | `/api/admin/documents/{id}/reprocess` | admin | Re-extract, re-chunk and re-index |
+| DELETE | `/api/admin/documents/{id}` | admin | Delete document, vectors, chunks, file; scrub conversation sources |
+| GET/POST | `/api/admin/documents/{id}/permissions` | admin | Read / replace visibility, user grants and department grants |
+| GET/POST | `/api/admin/employees` | admin | List / create |
+| GET/PATCH | `/api/admin/employees/{id}` | admin | Details with their access / edit, set department, reset password, activate or deactivate |
+| GET | `/api/employee/dashboard`, `/api/employee/documents`, `/{id}` | employee | Own overview; documents they may read |
+| POST | `/api/employee/chat` | employee | One-shot cited answer within the employee's scope |
+| GET/DELETE | `/api/employee/conversations`, `/{id}` | employee | Own conversation history |
+| POST | `/api/search`, `/api/chat`, `/api/compare` | any | Retrieval / answers / comparison, always within the caller's readable documents |
+| POST/GET | `/api/conversations` | any | Create / list conversations |
+| GET/PATCH/DELETE | `/api/conversations/{id}` | owner | Open (with all messages), rename, delete |
+| POST | `/api/conversations/{id}/messages` and `/messages/stream` | owner | Ask inside a conversation (follow-ups rewritten); the second streams server-sent events |
+| POST/GET | `/api/evaluation/runs`, `/api/evaluation/runs/{id}` | admin | Run / read evaluations |
 
-Another user's document returns `404`, never `403`, so IDs cannot be probed.
+Another user's conversation, or a document you cannot read, returns `404`, never `403`, so IDs cannot be probed. Admin-only routes return `403` to employees and `401` without a valid token.
 
 ## Tests
 

@@ -66,9 +66,35 @@ They are not pasted into the answer prompt, so an earlier (possibly wrong) answe
 **Postgres is the source of truth; Qdrant is an index.** If the index is lost or the embedding model changes, a
 re-index script rebuilds it from Postgres. Nothing exists only in the vector store.
 
-**Tenant isolation** is enforced in the query, not after it: `owner_id` is mandatory in every retrieval and is part of
-the Qdrant filter. Another user's document id returns the *same* 404 as a nonexistent id, so ids cannot be probed.
-Every endpoint has a two-user test.
+**Access control is enforced in the query, not after it.** The library is one company workspace (`WORKSPACE_ID` in
+`documents.owner_id`; it is a key now, not a user). Before any search, `access_service.resolve_scope(user)` produces an
+explicit list of readable document ids: everything for an admin; for an employee, `ready` documents that are
+`company`-visible or granted to their user id or department. That list is a Qdrant `MatchAny` filter and also scopes the
+BM25 corpus, so restricted text is never retrieved, reranked or sent to the model. A document an employee cannot read
+returns the *same* 404 as a nonexistent id, so ids cannot be probed. A test replaces the reranker and the LLM with
+spies and asserts they never see restricted text.
+
+**Roles live in the database.** The JWT carries only `sub`, `iat`, `exp` and a token version `tv`; role, active flag and
+version are re-read on every request. So a demotion or deactivation applies immediately, and a forged or edited token
+cannot claim a role. Logout, password change, reset and deactivation bump `tv`. The frontend role guard is only
+navigation; the server decides.
+
+**Why one pipeline.** Admin and employee chat call the same `rag_service`; only the scope differs. Two code paths would
+drift, and a permissions bug would then hide in whichever copy nobody tests.
+
+**Cache and history stay safe when access changes.** Cached answers are keyed by user and the fingerprint of the
+documents that user may read, so revoking access is a different key. Saved conversations keep their sources, but a source
+whose document is no longer readable is returned as `access_revoked` with the excerpt removed.
+
+**Audit log, analytics.** Dashboard activity and analytics are computed from `audit_events` plus the document and chunk
+tables. Question text is never stored in the log. The log is capped (20,000 events), so analytics windows older than the
+cap are incomplete; the UI shows only what was recorded.
+
+**Deliberately not built:** employee uploads, access levels beyond "read", a separate department table (a department is
+a string on the user), per-employee search indexes, rendering PDF pages next to citations (the source panel shows the
+excerpt and page number), and a self-service password reset. The employee chat UI streams through
+`/api/conversations/{id}/messages/stream` (same pipeline) instead of `/api/employee/chat`, which exists and is tested
+but is not used by the UI.
 
 **Logs** carry counts, ids and timings, never questions, answers or document text (checked with caplog tests).
 
@@ -140,7 +166,7 @@ Redis; for one container it is correct and dependency-free.
 | How do you know retrieval is good? | The evaluation module: MRR, recall@K, context precision/recall on a labelled set, per mode. It showed the reranker gave no gain on this corpus. |
 | What happens if embeddings change? | `embedding_model` is stored per chunk; re-index rebuilds Qdrant from Postgres. |
 | How would you scale it? | Move ingestion to a queue/worker, shared Redis for cache and limits, Qdrant replicas, run API workers behind a load balancer, add chunk de-duplication across duplicate files. |
-| What would you improve next? | Verify with a real model, de-duplicate identical chunks across PDF/DOCX/TXT copies, per-document ACLs, token revocation, bigger labelled evaluation set. |
+| What would you improve next? | Verify with a real model, de-duplicate identical chunks across PDF/DOCX/TXT copies, write-level document permissions, SSO, bigger labelled evaluation set. |
 
 ## 10. What is NOT verified (say this out loud)
 
@@ -149,4 +175,8 @@ Redis; for one container it is correct and dependency-free.
   checks plumbing, not quality. Retrieval and the gate were measured with real models.
 - The evaluation set is small and author-written; the numbers describe this corpus only.
 - Cache and rate limiting are per process.
-- No e-mail verification, password reset or token revocation.
+- No e-mail verification or self-service password reset (an admin resets it). Tokens are revocable only through the
+  per-user version, not individually.
+- `scripts.smoke_test`, `run_eval` and `calibrate_gate` were updated for the roles but **not re-run live** after
+  Phase 11 (the smoke test needs an otherwise empty library). The automated suite and manual browser checks were.
+- The browser checks used the dev stub model; the layout was checked on a wide desktop viewport, not on phones.
