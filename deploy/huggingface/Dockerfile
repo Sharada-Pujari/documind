@@ -49,7 +49,7 @@ RUN useradd --create-home --uid 1000 appuser \
     && chown -R appuser:appuser /app /models
 USER appuser
 
-# Spaces route traffic to this port (declared as app_port in the Space's README front matter).
+# Hugging Face Spaces route to 7860 (app_port in SPACE_README). Other hosts (e.g. Render) set $PORT.
 EXPOSE 7860
 # Apply database migrations, then start the API (which also serves the UI).
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 7860"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860}"]
