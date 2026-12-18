@@ -13,6 +13,7 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.core.spa import mount_spa
 from app.core.warmup import start_warmup
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,9 @@ def create_app() -> FastAPI:
         SecurityHeadersMiddleware, production=production, trust_proxy_headers=settings.trust_proxy_headers
     )
     app.include_router(api_router)
+    # Registered after the API router so it can only ever catch what the API did not claim.
+    if settings.static_dir is not None and not mount_spa(app, settings.static_dir):
+        logger.warning("STATIC_DIR is set but contains no index.html; the UI will not be served")
 
     # Log configuration facts only; never secrets.
     logger.info("Started %s v%s in %s mode", settings.app_name, settings.app_version, settings.app_env)
