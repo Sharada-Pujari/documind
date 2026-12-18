@@ -1,0 +1,15 @@
+# Build context for the single-container image (deploy/huggingface/Dockerfile). Keep secrets and bulk out of it.
+.git
+.github
+.env
+.env.*
+!.env.example
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+backend/uploads
+backend/tests
+docs

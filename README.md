@@ -90,6 +90,8 @@ On macOS/Linux use `python3.12 -m venv .venv` and `source .venv/bin/activate`.
 
 Database schema changes are versioned with Alembic (`backend/alembic/versions`). Run `alembic upgrade head` after pulling new code. The Docker image does this automatically on start.
 
+**Real answers and hosting.** [docs/DEPLOY.md](docs/DEPLOY.md) explains where the LLM key goes, how to run with a local Ollama model (verified), and how to deploy for free (Hugging Face Space + Neon + Qdrant Cloud; the hosted pieces are prepared but not verified).
+
 ## Try it: upload a document (Swagger UI)
 
 1. Open http://localhost:8000/docs.
