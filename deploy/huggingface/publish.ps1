@@ -46,9 +46,14 @@ try {
     git -C $tree init -q -b $Branch
     git -C $tree add -A
     git -C $tree -c "user.name=$name" -c "user.email=$email" commit -q -m "Deploy DocuMind AI"
-    $url = "https://huggingface.co/spaces/$Space"
-    git -C $tree -c "http.extraHeader=Authorization: Bearer $($env:HF_TOKEN)" push --force $url "${Branch}:main"
-    Write-Host "Pushed. Watch the build at $url (Logs tab)."
+    $publicUrl = "https://huggingface.co/spaces/$Space"
+    # Windows git often ignores http.extraHeader for HTTPS; the token goes in the URL for this one push only
+    # and is never printed or written to a remote config file.
+    $user = ($Space -split "/")[0]
+    $authUrl = "https://${user}:$($env:HF_TOKEN)@huggingface.co/spaces/$Space"
+    git -C $tree push --force $authUrl "${Branch}:main"
+    if ($LASTEXITCODE -ne 0) { throw "git push to Hugging Face failed (exit $LASTEXITCODE)." }
+    Write-Host "Pushed. Watch the build at $publicUrl (Logs tab)."
 }
 finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
