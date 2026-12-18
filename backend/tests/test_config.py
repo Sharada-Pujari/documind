@@ -61,6 +61,11 @@ def test_empty_api_keys_become_none(monkeypatch):
     assert s.qdrant_api_key is None
 
 
+def test_empty_static_dir_means_not_set(monkeypatch):
+    monkeypatch.setenv("STATIC_DIR", "")
+    assert make().static_dir is None
+
+
 def test_secrets_are_masked_in_repr():
     s = make(llm_api_key="super-secret-value")
     assert "super-secret-value" not in repr(s)

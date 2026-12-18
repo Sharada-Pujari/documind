@@ -36,9 +36,12 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     allow_registration: bool = True
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:5173"]
+    # Single-container deployments: a directory holding the built frontend (`npm run build` output). When set, the
+    # API also serves the UI from the same origin. Leave empty when nginx or a CDN serves the frontend.
+    static_dir: Path | None = None
 
     # --- Database ----------------------------------------------------------
-    database_url: str = "postgresql+psycopg://documind:documind_dev_password@127.0.0.1:5442/documind"
+    database_url: str = "postgresql+psycopg://documind:change-me-local-only@127.0.0.1:5442/documind"
 
     # --- Qdrant ------------------------------------------------------------
     # 127.0.0.1, not "localhost": on Windows "localhost" tries IPv6 (::1) first and every request
@@ -139,6 +142,14 @@ class Settings(BaseSettings):
             if text.startswith("["):
                 return json.loads(text)
             return [item.strip() for item in text.split(",") if item.strip()]
+        return value
+
+    @field_validator("static_dir", mode="before")
+    @classmethod
+    def _empty_path_is_none(cls, value: object) -> object:
+        """`STATIC_DIR=` must mean "not set", not the current directory."""
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     @field_validator("qdrant_api_key", "llm_api_key", mode="before")

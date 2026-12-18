@@ -10,7 +10,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-documind}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-documind_dev_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
       POSTGRES_DB: ${POSTGRES_DB:-documind}
     ports:
       # Host port defaults to 5442 so it does not clash with PostgreSQL servers installed
@@ -38,7 +38,7 @@ services:
         required: false
     environment:
       # Inside Compose, services reach each other by service name, not localhost.
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-documind}:${POSTGRES_PASSWORD:-documind_dev_password}@postgres:5432/${POSTGRES_DB:-documind}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-documind}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-documind}
       QDRANT_URL: http://qdrant:6333
       UPLOAD_DIR: /app/uploads
       # The only thing in front of the API is the nginx container, which OVERWRITES X-Forwarded-For
